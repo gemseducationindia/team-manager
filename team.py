@@ -126,11 +126,13 @@ def main():
             except Exception as e: result["errors"].append(f"Exotel: {e}")
         else: result["errors"].append("Exotel: not connected yet (EXOTEL_API_KEY / EXOTEL_API_TOKEN secrets missing)")
         log.insert(0, {"at": now.isoformat(timespec="seconds"), "by": by[:80], "agent": agent["name"], "on": want, "errors": result["errors"]})
-    st = status()
+    try: st = status()
+    except Exception as e:   # still publish, so the page can show what went wrong instead of spinning
+        st = {"error": str(e)[:300], "agents": prev.get("agents", []), "exotel_connected": HAS_EXO, "stale": True}
     st.update(updated=now.isoformat(timespec="seconds"), req=req, log=log[:60], last=result)
     print(json.dumps({k: v for k, v in st.items() if k != "log"}, indent=1))
     if out: json.dump(st, open(out, "w"), indent=1)
-    if result and result["errors"]: sys.exit(1)
+    if (result and result["errors"]) or st.get("error"): sys.exit(1)
 
 
 if __name__ == "__main__": main()

@@ -226,13 +226,16 @@ h3 { font-size: 17px; font-weight: 600; margin: 0; }
     const r = await api("/actions/workflows/team.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs }) });
     if (!r.ok) throw new Error(r.status === 401 || r.status === 403 || r.status === 404 ? "GitHub didn't accept this login's access token. Ask the admin to set it again." : "GitHub " + r.status);
   }
+  // a failed run publishes its error: say what to fix in plain words
+  const why = (e) => /frappe\.cloud.*40[13]/.test(e) ? "The CRM didn't accept the key. Check the CRM_TOKEN secret in the team-manager repo."
+    : /exotel.*40[13]/i.test(e) ? "Exotel didn't accept the key. Check the EXOTEL_API_KEY and EXOTEL_API_TOKEN secrets." : "The check failed: " + e;
   const reqId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   async function untilDone(req, maxSec = 150) {
     const t0 = Date.now();
     await wait(8000);
     while (Date.now() - t0 < maxSec * 1000) {
-      try { const s = await readStatus(); if (s && s.req === req) return s; } catch (e) {}
+      try { const s = await readStatus(); if (s && s.req === req) { if (s.error && !(s.last && s.last.errors && s.last.errors.length)) throw Object.assign(new Error(why(s.error)), { st: s }); return s; } } catch (e) { if (e.st) throw e; }
       await wait(4000);
     }
     throw new Error("No answer yet. The change may still go through; check again in a minute.");
@@ -244,7 +247,7 @@ h3 { font-size: 17px; font-weight: 600; margin: 0; }
     if (S.checking || S.busy) return;
     S.checking = true; render();
     try { const req = reqId(); await dispatch({ action: "status", req, by: ME.name }); S.st = await untilDone(req, 120); S.err = null; }
-    catch (e) { S.err = e.message; }
+    catch (e) { S.err = e.message; if (e.st) S.st = e.st; }
     S.checking = false; render();
   }
   async function toggle(a, on) {
@@ -259,7 +262,7 @@ h3 { font-size: 17px; font-weight: 600; margin: 0; }
       const last = S.st.last || {};
       if (last.errors && last.errors.length) { S.msg = `Couldn't fully turn ${a.name} ${on ? "on" : "off"}: ${last.errors.join("; ")}`; S.bad = true; }
       else { S.msg = `${a.name} is now ${on ? "on: getting new leads and inbound calls" : "off: no new leads or inbound calls"}.`; S.bad = false; }
-    } catch (e) { S.msg = e.message; S.bad = true; }
+    } catch (e) { S.msg = e.message; S.bad = true; if (e.st) S.st = e.st; }
     S.busy = null; render();
   }
 
@@ -372,6 +375,7 @@ h3 { font-size: 17px; font-weight: 600; margin: 0; }
   }
 
   function render() {
+    if (S.st && (!S.st.agents || !S.st.agents.length)) S.st = null;   // an empty or failed first status
     const st = S.st, parts = [];
     parts.push(h("div", { class: "head" },
       h("div", null, h("h2", null, "Central desk agents"), h("p", { class: "sub" }, "Switch an agent off when they are on leave or busy, and on when they are back. Off means no new CRM leads and no inbound Exotel calls.")),
@@ -380,9 +384,10 @@ h3 { font-size: 17px; font-weight: 600; margin: 0; }
         h("button", { class: "btn", disabled: S.checking || !!S.busy || !TOKEN, onclick: check }, S.checking ? "Checking…" : "Check now"))));
     if (!TOKEN) parts.push(h("div", { class: "banner warn" }, ME.admin ? "Paste the portal's GitHub token in Manager access below to make changes here." : "This login isn't connected yet. Ask the admin (Dr Jay Vora) to open this page once; it then gets access automatically."));
     if (S.msg) parts.push(h("div", { class: "banner " + (S.bad ? "bad" : "ok") }, S.msg));
-    if (S.err && !st) parts.push(h("div", { class: "banner bad" }, "Couldn't check who is on: " + S.err));
+    if (S.err) parts.push(h("div", { class: "banner bad" }, "Couldn't check who is on: " + S.err));
     if (!st) parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, S.checking ? "Checking the CRM and Exotel… this takes about 30 seconds." : "No status yet.")));
     else {
+      if (st.error && !S.err) parts.push(h("div", { class: "banner bad" }, "Last check failed, so this may be out of date. " + why(st.error)));
       const exo = st.exotel_connected;
       if (!exo) parts.push(h("div", { class: "banner warn" }, "Exotel isn't connected yet, so only the CRM round robin changes. Add the EXOTEL_API_KEY and EXOTEL_API_TOKEN secrets to the repository."));
       if (st.agents.every((a) => !a.crm)) parts.push(h("div", { class: "banner bad" }, "Nobody is taking new enquiries. New leads stay unassigned until you turn someone on."));
