@@ -21,3 +21,18 @@ the CRM round robin (Assignment Rule "Central admissions desk" on gemseducation.
 
 Run by hand: `python team.py status`, `python team.py set ritu.sharma@gemsedu.in off` (needs the same env vars).
 Adding an agent: add their CRM email and Exotel user id to team.json.
+
+## User Insights tab
+
+The page has two tabs: **User Management** (the switches above) and **User Insights**, which shows how each central counsellor
+works: start and finish times, time on the system and breaks, calling, whether visits are booked after a proper conversation
+(2 min+ connected call before the booking) and whether parents turn up, call audit scores with the best and worst calls,
+CRM hygiene (intent, status, notes, untouched leads, no next step, stale visits, overdue tasks), speed to new enquiries and
+the enquiry funnel. Every number is explained in insights.py.
+
+- `refresh_insights.sh` builds insights.json (insights.py: live CRM + the call audit scores in gems-call-audit-data), encrypts it
+  for the admin and Central Team Manager logins (publish_insights.py, same format as the dashboard) and force-pushes it to the
+  `team-insights` branch. The page reads `i-<login>.enc` from there with raw.githubusercontent.com and opens it with the
+  signed-in login's key. Nothing readable is public.
+- Refresh: a Claude scheduled task runs `bash refresh_insights.sh` hourly, 9 am to 9 pm IST, Mon to Sat, with this repo and
+  gems-call-audit-data attached and FRAPPE_API_KEY / FRAPPE_API_SECRET in its environment.
