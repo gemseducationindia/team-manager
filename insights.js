@@ -36,7 +36,7 @@
   const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
   const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
   const PERIODS = [["today", "Today"], ["yesterday", "Yesterday"], ["thisweek", "This week"], ["last7", "Last 7 days"], ["thismonth", "This month"],
-    ["lastmonth", "Last month"], ["all", "Since 1 Oct"], ["custom", "Pick dates"]];
+    ["lastmonth", "Last month"], ["all", "Since 1 Oct"], ["custom", "Custom"]];
   function range() {
     const t = D.today, d = parse(t);
     switch (S.period) {
@@ -327,13 +327,19 @@
     const C = compute(), P = D.people, M = C.M;
     const [f, t] = [C.f, C.t];
     const parts = [];
-    const sel = h("select", { onchange: (e) => { S.period = e.target.value; draw(); } }, PERIODS.map(([k, l]) => h("option", { value: k, selected: S.period === k }, l)));
-    const dates = S.period === "custom" ? h("span", { class: "dates" },
-      h("input", { type: "date", value: f, min: D.since, max: D.today, onchange: (e) => { S.from = e.target.value; draw(); } }), " to ",
-      h("input", { type: "date", value: t, min: D.since, max: D.today, onchange: (e) => { S.to = e.target.value; draw(); } })) : null;
-    parts.push(h("div", { class: "head" },
-      h("div", null, h("h2", null, "User insights"), h("p", { class: "sub" }, `How the central desk works: ${f === t ? fmtDay(f) : fmtDate(f) + " to " + fmtDate(t)}.`)),
-      h("div", { class: "ctl" }, sel, dates, h("span", { class: "fresh" }, "Updated " + new Date(D.generated + "+05:30").toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })))));
+    // period: one row of pill buttons; "Custom" opens a single from → to box underneath
+    const pills = h("div", { class: "periods", role: "tablist", "aria-label": "Period" }, PERIODS.map(([k, l]) =>
+      h("button", { class: "pp" + (S.period === k ? " on" : ""), role: "tab", "aria-selected": String(S.period === k),
+        onclick: () => { if (k === "custom" && S.period !== "custom") { S.from = f; S.to = t; } S.period = k; draw(); } }, l)));
+    const range = S.period === "custom" ? h("div", { class: "drange" },
+      h("label", null, h("span", null, "From"), h("input", { type: "date", value: f, min: D.since, max: t, onchange: (e) => { if (e.target.value) { S.from = e.target.value; draw(); } } })),
+      h("span", { class: "arrow" }, "→"),
+      h("label", null, h("span", null, "To"), h("input", { type: "date", value: t, min: f, max: D.today, onchange: (e) => { if (e.target.value) { S.to = e.target.value; draw(); } } }))) : null;
+    const upd = new Date(D.generated + "+05:30").toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    parts.push(h("div", { class: "ihead" },
+      h("div", null, h("h2", null, "User insights"),
+        h("p", { class: "sub" }, `How the central desk works: ${f === t ? fmtDay(f) : fmtDate(f) + " to " + fmtDate(t)}.`, h("span", { class: "fresh" }, " · Updated " + upd))),
+      pills, range));
     if (!C.days.length) { parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, "No activity in this period yet."))); EL.replaceChildren(...parts); return; }
 
     parts.push(highlights(C));
@@ -462,6 +468,9 @@
     ]));
     parts.push(h("p", { class: "note" }, "Green = best on the team, amber = weakest, shown only where the gap is real. Calls come from Exotel; visits, notes, tasks and leads from the CRM; call scores from the nightly call audit. Refreshed every hour, 9 am to 9 pm."));
     EL.replaceChildren(...parts.filter(Boolean));
+    // on a narrow screen the period pills scroll sideways: keep the chosen one in view
+    const bar = EL.querySelector(".periods"), on = bar && bar.querySelector(".pp.on");
+    if (on && (on.offsetLeft + on.offsetWidth > bar.scrollLeft + bar.clientWidth || on.offsetLeft < bar.scrollLeft)) bar.scrollLeft = on.offsetLeft - 8;
   }
 
   async function mount(el, ctx) {

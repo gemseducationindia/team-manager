@@ -109,9 +109,18 @@ h3 { font-size: 17px; font-weight: 600; margin: 0; }
 .tab { border: 0; background: none; padding: 12px 14px; font-size: 15px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tab.on { color: var(--navy); font-weight: 600; border-bottom-color: var(--cyan); }
 /* user insights */
-.ctl { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.ctl select, .ctl input { border: 1px solid var(--line-2); border-radius: 980px; padding: 6px 12px; background: #fff; font-size: 14px; }
-.dates { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+.ihead { display: grid; gap: 14px; }
+.periods { display: inline-flex; gap: 2px; padding: 3px; background: var(--soft); border-radius: 980px; overflow-x: auto; max-width: 100%; justify-self: start; scrollbar-width: none; }
+.periods::-webkit-scrollbar { display: none; }
+.pp { border: 0; background: none; padding: 7px 14px; border-radius: 980px; font-size: 14px; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.pp:hover { color: var(--ink); }
+.pp.on { background: #fff; color: var(--navy); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.drange { display: inline-flex; align-items: center; gap: 4px; justify-self: start; border: 1px solid var(--line-2); border-radius: 12px; background: #fff; padding: 4px 6px; }
+.drange label { display: grid; gap: 0; padding: 4px 10px; border-radius: 8px; cursor: pointer; }
+.drange label:hover { background: var(--soft); }
+.drange label span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.drange input { border: 0; background: none; padding: 0; font-size: 15px; font-weight: 500; color: var(--ink); outline: none; font-variant-numeric: tabular-nums; }
+.drange .arrow { color: var(--faint); }
 .tscroll { overflow-x: auto; }
 table.sc { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 table.sc th, table.sc td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
