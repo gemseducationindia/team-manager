@@ -1,0 +1,24 @@
+# Auto dialler engine (dialler.py run). Started at 8:00 am IST Mon-Sat (builds the day's lists, then dials for whoever is on
+# from 9 am) and whenever a counsellor presses Start (dialler-cmd.yml). It stops when nobody has been on for 10 minutes or at
+# the end of calling hours, and hands over to a fresh run before the 6-hour job limit. Only one engine runs at a time.
+name: Auto dialler
+run-name: "Auto dialler engine"
+on:
+  schedule:
+    - cron: "30 2 * * 1-6"   # 8:00 am IST
+  workflow_dispatch:
+permissions: {contents: write, actions: write}
+concurrency: {group: dialler-engine, cancel-in-progress: false}
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dial
+        env:
+          CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          EXOTEL_API_KEY: ${{ secrets.EXOTEL_API_KEY }}
+          EXOTEL_API_TOKEN: ${{ secrets.EXOTEL_API_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -u dialler.py run
