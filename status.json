@@ -1,0 +1,32 @@
+{
+ "rule": "Central admissions desk",
+ "rule_disabled": false,
+ "exotel_connected": true,
+ "agents": [
+  {
+   "name": "Arya",
+   "email": "arya.suresh@gemsedu.in",
+   "crm": true,
+   "exotel": true,
+   "exotel_busy": false
+  },
+  {
+   "name": "Minakshi",
+   "email": "minakshi.sharma@gemsedu.in",
+   "crm": true,
+   "exotel": true,
+   "exotel_busy": true
+  },
+  {
+   "name": "Ritu",
+   "email": "ritu.sharma@gemsedu.in",
+   "crm": true,
+   "exotel": true,
+   "exotel_busy": false
+  }
+ ],
+ "updated": "2026-12-04T15:37:27+05:30",
+ "req": "mx8tkvca29397",
+ "log": [],
+ "last": null
+}
