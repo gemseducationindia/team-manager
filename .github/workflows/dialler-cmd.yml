@@ -24,3 +24,4 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           DIALLER_CMD: ${{ inputs.cmd }}
         run: python dialler.py kick
+
