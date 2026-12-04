@@ -44,7 +44,7 @@ answered** (last_call_outcome "Did not pick up") and **Never connected**. Manage
 counsellor** login (made on the hub) sees only her own dialler, with Start / Pause and the outcome buttons.
 
 - **Engine**: `.github/workflows/dialler.yml` → `dialler.py run`. Starts at 8:00 am IST Mon to Sat and whenever someone presses
-  Start; dials only 9 am to 7 pm, stops when nobody has been on for 10 minutes or calling hours are over.
+  Start; stays up 8 am to 7 pm Mon to Sat so the lists refresh every 20 minutes (and on every Start), dials only 9 am to 7 pm.
 - **One call at a time, paced by the counsellor**: Exotel connect calls her phone first and dials the parent only when she
   answers, from her own ExoPhone (team.json `caller_id`). Before each dial it checks she is not on any Exotel call (inbound or
   outbound) and has had a 45 second break since her last call. Two unanswered calls on her side pause her dialler.

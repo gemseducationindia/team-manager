@@ -289,6 +289,7 @@ def run():
     seen_cmd = 0
     pushed, last_push = None, 0
     idle_since = time.time()
+    rebuild = [False]               # a Start asks for a fresh list straight away
     cmd_at = 0
     errors = []
 
@@ -297,6 +298,7 @@ def run():
         if not ag: return
         if c["cmd"] == "start":
             ag.on = True; ag.list = c["arg"] if c["arg"] in LISTS else "dnp"; ag.since = c["at"]; ag.by = c["by"]; ag.paused = None; ag.missed = 0
+            rebuild[0] = True
         elif c["cmd"] == "stop":
             ag.on = False; ag.since = c["at"]; ag.by = c["by"]
         elif c["cmd"] == "outcome":
@@ -331,7 +333,8 @@ def run():
           except Exception as e: log("commands", str(e)[:120])
         anyone = any(ag.on for ag in A.values())
         # lists: at start, every 20 minutes, and after a switch-on
-        if lists is None or time.time() - lists_at > 20 * 60:
+        if lists is None or rebuild[0] or time.time() - lists_at > 20 * 60:
+            rebuild[0] = False
             try: lists = build_lists(engine_calls); lists_at = time.time()
             except Exception as e: log("lists", e); errors.insert(0, f"{t:%H:%M} lists: {str(e)[:150]}")
         recent = []
@@ -408,7 +411,9 @@ def run():
             except Exception as e: log("publish", e)
         # stop: nobody on for 10 minutes, after the window, or near the 6-hour job limit (hand over to a fresh run)
         busy_any = any(ag.cur for ag in A.values())
-        if anyone or busy_any: idle_since = time.time()
+        # stay up all working day (8 am to 7 pm, Mon to Sat) so the lists on the page keep refreshing every 20 minutes
+        workday = t.weekday() in D["days"] and "08:00" <= t.strftime("%H:%M") < D["end"]
+        if anyone or busy_any or workday: idle_since = time.time()
         if not busy_any:
             if time.time() - idle_since > 10 * 60 or (not in_window(t) and t.strftime("%H:%M") >= D["end"]):
                 log("stopping: " + ("calling hours over" if anyone else "nobody on")); break
