@@ -4,7 +4,7 @@
 (() => {
   "use strict";
   const CRM = "https://gemseducation.m.frappe.cloud/crm/leads/";
-  const LISTS = { dnp: "Last call not answered", never: "Never connected" };
+  const LISTS = { dnp: ["Last call not answered", "Parents who didn't pick up the last call"], never: ["Never connected", "Parents never reached on any call"] };
   const STATE = {
     off: ["Off", ""], calling: ["Calling: your phone rings first, then the parent", "live"],
     on_call: ["Paused while you are on a call", "wait"], wrap_up: ["Short break after your call", "wait"],
@@ -47,14 +47,21 @@
     const c = a.counts || {}, t = a.today || {};
     const ready = (k) => (c[k] && c[k].ready) || 0;
     const list = on ? a.list || "dnp" : SEL[a.email] || a.list || "dnp";   // switching list while on restarts on the new list
-    const pick = h("div", { class: "seg-ctl" }, Object.entries(LISTS).map(([k, l]) => h("button", { class: list === k ? "on" : "", disabled: !!p,
-      title: c[k] ? `${c[k].total} leads, ${ready(k)} ready now` : "",
-      onclick: () => { if (list === k) return; if (on) send(a.email, "start", k); else { SEL[a.email] = k; draw(); } } }, `${l} · ${ready(k)}`)));
+    // two big choice cards; locked while the dialler is on, so a stray tap can't switch lists mid-session
+    const pick = h("div", { class: "lists", role: "radiogroup", "aria-label": "Which list to call" }, Object.entries(LISTS).map(([k, [l, sub]]) => {
+      const sel = list === k, n = c[k] ? ready(k) : null;
+      return h("button", { class: "lchoice" + (sel ? " sel" : ""), role: "radio", "aria-checked": String(sel), disabled: !!p || (on && !sel),
+        title: on && !sel ? "Pause first to change the list" : c[k] ? `${c[k].total} leads, ${n} ready to call now` : "",
+        onclick: () => { if (on || sel) return; SEL[a.email] = k; draw(); } },
+        h("span", { class: "lradio" }), h("span", { class: "ltxt" }, h("b", null, l), h("small", null, sub)),
+        h("span", { class: "lcount" }, n == null ? "–" : String(n), h("small", null, "to call")));
+    }));
+    const lockNote = on ? h("p", { class: "note" }, "Pause to change the list.") : null;
     const btn = h("button", { class: "btn " + (on ? "" : "dark"), disabled: !!p || !C.canSend, onclick: () => send(a.email, on ? "stop" : "start", list) }, on ? "Pause" : "Start");
     const parts = [
       h("div", { class: "arow" }, h("span", { class: "av" }, a.name[0]), h("div", null, h("div", { class: "nm" }, a.name), h("div", { class: "state dstate " + cls }, txt,
         a.lead ? h("span", null, " · ", lead(a.lead)) : null)), h("div", { style: "margin-left:auto" }, btn)),
-      pick];
+      pick, lockNote];
     if (a.wait && a.on) {
       const it = INTENT[a.email] || "";
       parts.push(h("div", { class: "ask" },
@@ -87,7 +94,8 @@
     if (C.me.agent) agents = agents.filter((a) => a.email === C.me.agent);
     if (!agents.length) parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, "No dialler for this login.")));
     else parts.push(h("div", { class: "agents" }, agents.map((a) => card(a, stale))));
-    parts.push(h("p", { class: "note" }, "Lists update from the CRM every 20 minutes. A number is dialled at most twice a day, 3 hours apart, and rests after 6 unanswered tries in a row. Leads owned by the counsellor only; Junk, Lost and converted leads are left out."));
+    if (!ST) parts.push(h("p", { class: "note" }, "Counts appear once the dialler has run today (8 am, or when someone presses Start)."));
+    parts.push(h("p", { class: "note" }, "While the dialler runs, lists update from the CRM every 20 minutes. A number is dialled at most twice a day, 3 hours apart, and rests after 6 unanswered tries in a row. Leads owned by the counsellor only; Junk, Lost and converted leads are left out."));
     EL.replaceChildren(...parts);
   }
 
