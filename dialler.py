@@ -1,0 +1,447 @@
+"""Auto dialler for the central desk: one call at a time per counsellor, paced by the counsellor.
+
+    python dialler.py lists            # read only: today's lists per counsellor (DNP / never connected), with counts
+    python dialler.py run              # the engine (Actions: .github/workflows/dialler.yml). DRY=1 = no calls, no CRM writes
+    python dialler.py kick             # start the engine run if none is running (Actions: dialler-cmd.yml)
+
+How it works
+- Lists, built from live CRM for leads OWNED by the counsellor (lead_owner), open (not Junk/Lost, not converted):
+    dnp    = last call not answered (lead last_call_outcome "Did not pick up")
+    never  = never connected (calls_connected 0 and no connected outcome)
+  One entry per phone number (siblings and duplicates share a number: dialled once). Order: enquiries from the last
+  new_lead_days first (newest first), then the number dialled longest ago (never dialled first).
+- Limits per number (team.json "dialler"): at most max_per_day dials a day, at least min_gap_hours apart, and after
+  max_unanswered dials in a row with no connect the number rests (taken off the dialler).
+- Switches: the page starts the "Auto dialler command" run (dialler-cmd.yml) whose run name carries the command
+  ("dialler|<agent email>|start|dnp|<req>|<who>", stop, outcome). The engine reads those run names from the Actions API, so a
+  command reaches it in a few seconds, and on start it rebuilds who is on from the latest start/stop per counsellor.
+- Before every dial, for each counsellor who is on: inside the calling window (Mon-Sat 9 am-7 pm IST), not on any Exotel call
+  (Exotel shows her phone busy, or a call to or from her phone is queued, ringing or in progress), and wrap_up seconds since her
+  last call ended. Then Exotel "connect": her phone rings first, the parent is dialled only after she answers, from her own
+  ExoPhone. So inbound and outbound calls pause the dialler by themselves, and no parent ever waits for a free agent.
+- If she does not answer her own leg missed_agent_pause times in a row, her dialler pauses until she presses Start again.
+- Every call where the parent was dialled is written to the CRM as a CRM Call Log linked to the lead (not answered: outcome
+  "Did not pick up"). After a call the parent answered, the dialler waits up to outcome_wait_secs for her outcome from the page.
+- Status (no names or phone numbers, lead ids only) is force-pushed to the dialler-status branch (status.json) for the page.
+
+Needs CRM_TOKEN (or FRAPPE_API_KEY + FRAPPE_API_SECRET), EXOTEL_API_KEY + EXOTEL_API_TOKEN, and for run/kick GITHUB_TOKEN +
+GITHUB_REPOSITORY (set by Actions).
+"""
+import base64, json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+from datetime import datetime, timedelta, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CFG = json.load(open(os.path.join(HERE, "team.json")))
+D = CFG["dialler"]
+AGENTS = CFG["agents"]
+CRM = "https://gemseducation.m.frappe.cloud"
+EXO1 = "https://api.in.exotel.com/v1/Accounts/gemsedu2m"
+EXO2 = "https://ccm-api.in.exotel.com/v2/accounts/gemsedu2m"
+IST = timezone(timedelta(hours=5, minutes=30))
+DRY = os.environ.get("DRY") == "1"
+REPO = os.environ.get("GITHUB_REPOSITORY", "gemseducationindia/team-manager")
+GH = os.environ.get("GITHUB_TOKEN", "")
+crm_tok = os.environ.get("CRM_TOKEN") or f"{os.environ.get('FRAPPE_API_KEY', '')}:{os.environ.get('FRAPPE_API_SECRET', '')}"
+exo_auth = "Basic " + base64.b64encode(f"{os.environ.get('EXOTEL_API_KEY', '')}:{os.environ.get('EXOTEL_API_TOKEN', '')}".encode()).decode()
+CONNECTED = {"Spoke to parent", "Call back later", "Asked for follow-up"}
+OUTCOMES = {"spoke": "Spoke to parent", "callback": "Call back later", "followup": "Asked for follow-up", "nopick": "Did not pick up", "wrong": "Wrong number"}
+INTENTS = {"hot": "Hot", "warm": "Warm", "cold": "Cold"}
+LISTS = ("dnp", "never")
+MAX_RUN = 5 * 3600 + 40 * 60   # an Actions job may run 6 hours: hand over to a fresh run before that
+
+
+def now(): return datetime.now(IST)
+def ist(s): return datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST) if s else None
+def last10(p): d = re.sub(r"\D", "", str(p or "")); return d[-10:] if len(d) >= 10 else ""
+def log(*a): print(now().strftime("%H:%M:%S"), *a, flush=True)
+
+
+def http(method, url, body=None, auth=None, form=False):
+    if body is None: data = None
+    elif form: data = urllib.parse.urlencode(body).encode()
+    else: data = json.dumps(body).encode()
+    headers = {"Authorization": auth, "Accept": "application/json"}
+    if data is not None: headers["Content-Type"] = "application/x-www-form-urlencoded" if form else "application/json"
+    for i in range(4):
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r: return json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode(errors="replace")[:400]
+            if e.code < 500 and e.code != 429 or i == 3: raise RuntimeError(f"{method} {url.split('?')[0]} -> {e.code}: {msg}")
+        except urllib.error.URLError:
+            if i == 3: raise
+        time.sleep(2 ** i)
+
+
+crm = lambda m, p, b=None: http(m, CRM + p, b, "token " + crm_tok)
+gh = lambda m, p, b=None: http(m, f"https://api.github.com/repos/{REPO}" + p, b, "Bearer " + GH)
+
+
+def crm_list(doctype, fields, filters, order="creation asc"):
+    out, start = [], 0
+    while True:
+        q = urllib.parse.urlencode({"fields": json.dumps(fields), "filters": json.dumps(filters), "order_by": order,
+                                    "limit_start": start, "limit_page_length": 2000})
+        page = crm("GET", f"/api/resource/{urllib.parse.quote(doctype)}?{q}")["data"]
+        out += page; start += len(page)
+        if len(page) < 2000: return out
+
+
+# ---------------------------------------------------------------- lists
+def calls_by_number(days=30):
+    # outgoing calls per number (last 10 digits), oldest first: [(time, connected?)]
+    since = (now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    rows = crm_list("CRM Call Log", ["to", "start_time", "creation", "call_outcome", "status", "duration"],
+                    [["type", "=", "Outgoing"], ["creation", ">=", since]])
+    by = {}
+    for r in rows:
+        n = last10(r["to"])
+        # connected: a connected outcome, or a completed call of 20 s+ with no "did not pick up" (the popup was skipped)
+        conn = r["call_outcome"] in CONNECTED or (r["call_outcome"] not in ("Did not pick up", "Wrong number") and r["status"] == "Completed" and (r["duration"] or 0) >= 20)
+        if n: by.setdefault(n, []).append((ist(r["start_time"] or r["creation"]), conn))
+    for v in by.values(): v.sort(key=lambda x: x[0])
+    return by
+
+
+def number_state(hist, extra=()):
+    # hist: [(time, connected)] for one number, plus calls this engine made today
+    hist = sorted(list(hist) + list(extra), key=lambda x: x[0])
+    t = now(); today = t.date()
+    today_n = sum(1 for x in hist if x[0].date() == today)
+    last = hist[-1][0] if hist else None
+    streak = 0
+    for x in reversed(hist):
+        if x[1]: break
+        streak += 1
+    if streak >= D["max_unanswered"]: return "resting", last
+    if today_n >= D["max_per_day"]: return "done_today", last
+    if last and t - last < timedelta(hours=D["min_gap_hours"]): return "later", last
+    return "ready", last
+
+
+def build_lists(engine_calls=None):
+    """{email: {"dnp": [entry...], "never": [...], "counts": {...}}}; entry = {lead, phone, state, last}"""
+    engine_calls = engine_calls or {}
+    emails = [a["email"] for a in AGENTS]
+    leads = crm_list("CRM Lead", ["name", "lead_owner", "mobile_no", "phone", "creation", "last_call_outcome", "calls_connected", "status"],
+                     [["lead_owner", "in", emails], ["converted", "=", 0], ["status", "not in", ["Junk", "Lost"]]])
+    hist = calls_by_number()
+    cutoff = now() - timedelta(days=D["new_lead_days"])
+    out = {}
+    for a in AGENTS:
+        mine = [l for l in leads if l["lead_owner"] == a["email"]]
+        res = {"counts": {}}
+        for kind in LISTS:
+            if kind == "dnp": pick = [l for l in mine if l["last_call_outcome"] == "Did not pick up"]
+            else: pick = [l for l in mine if not (l["calls_connected"] or 0) and l["last_call_outcome"] not in CONNECTED]
+            seen, entries = set(), []
+            for l in sorted(pick, key=lambda l: l["creation"], reverse=True):   # newest lead keeps a shared number
+                n = last10(l["mobile_no"]) or last10(l["phone"])
+                if not n or n[0] not in "6789" or n in seen: continue
+                seen.add(n)
+                state, last = number_state(hist.get(n, []), engine_calls.get(n, []))
+                entries.append({"lead": l["name"], "phone": "0" + n, "state": state, "last": last.isoformat() if last else None,
+                                "new": ist(l["creation"]) >= cutoff, "created": l["creation"]})
+            # enquiries from the last new_lead_days first (newest first), then the number dialled longest ago (never dialled first)
+            entries = sorted([e for e in entries if e["new"]], key=lambda e: e["created"], reverse=True) + \
+                sorted([e for e in entries if not e["new"]], key=lambda e: e["last"] or "")
+            res[kind] = entries
+            c = {"total": len(entries)}
+            for e in entries: c[e["state"]] = c.get(e["state"], 0) + 1
+            res["counts"][kind] = c
+        out[a["email"]] = res
+    return out
+
+
+# ---------------------------------------------------------------- Exotel
+def exo_recent():
+    j = http("GET", EXO1 + "/Calls.json?PageSize=100&SortBy=DateCreated:desc", auth=exo_auth)
+    return j.get("Calls", [])
+
+
+def exo_device_busy(user_id):
+    try:
+        devs = http("GET", f"{EXO2}/users/{user_id}?fields=devices", auth=exo_auth)["response"]["data"].get("devices", [])
+        d = next((d for d in devs if d.get("name") == "Primary Device"), None) or next((d for d in devs if not str(d.get("contact_uri", "")).startswith("sip:")), None)
+        return bool(d and d.get("status") == "busy")
+    except Exception as e:
+        log("device check failed", user_id, str(e)[:120]); return False
+
+
+def agent_busy(a, recent):
+    """(busy?, reason). Any call to or from her phone that is live, or ended less than wrap-up seconds ago."""
+    me = last10(a["phone"])
+    t = now()
+    for c in recent:
+        if me not in (last10(c.get("From")), last10(c.get("To"))): continue
+        if c.get("Status") in ("queued", "ringing", "in-progress"): return True, "on_call"
+        end = ist(c.get("EndTime"))
+        if end and (t - end).total_seconds() < D["wrapup_secs"]: return True, "wrap_up"
+    if exo_device_busy(a["exotel_user"]): return True, "on_call"
+    return False, None
+
+
+def exo_dial(a, phone, lead):
+    if DRY:
+        log(f"DRY would dial {a['name']} -> lead {lead}"); return "dry-" + str(int(time.time()))
+    j = http("POST", EXO1 + "/Calls/connect.json", {
+        "From": a["phone"], "To": phone, "CallerId": a["caller_id"], "CallType": "trans",
+        "TimeLimit": 3600, "TimeOut": D["parent_ring_secs"], "Record": "true", "CustomField": lead}, auth=exo_auth, form=True)
+    return j["Call"]["Sid"]
+
+
+def exo_call(sid):
+    if sid.startswith("dry-"):
+        return {"Status": "no-answer" if time.time() - int(sid[4:]) > 8 else "in-progress", "Details": {"Leg1Status": "completed", "Leg2Status": "no-answer", "ConversationDuration": 0}}
+    return http("GET", f"{EXO1}/Calls/{sid}.json?details=true", auth=exo_auth)["Call"]
+
+
+# ---------------------------------------------------------------- CRM writes
+def crm_log_call(a, cur, c):
+    det = c.get("Details") or {}
+    talk = int(det.get("ConversationDuration") or 0)
+    leg2 = det.get("Leg2Status") or c.get("Status")
+    answered = talk > 0
+    status = "Completed" if answered else {"busy": "Busy", "failed": "Failed", "canceled": "Canceled"}.get(leg2, "No Answer")
+    doc = {"doctype": "CRM Call Log", "name": cur["sid"], "id": cur["sid"], "telephony_medium": "Exotel", "type": "Outgoing",
+           "from": a["phone"], "to": cur["phone"], "medium": a["caller_id"], "caller": a["email"], "status": status,
+           "duration": talk, "start_time": (c.get("StartTime") or cur["started"][:19].replace("T", " "))[:19],
+           "end_time": (c.get("EndTime") or now().strftime("%Y-%m-%d %H:%M:%S"))[:19],
+           "reference_doctype": "CRM Lead", "reference_docname": cur["lead"], "recording_url": c.get("RecordingUrl") or "",
+           "call_outcome": "" if answered else "Did not pick up"}
+    if DRY: log("DRY would log call", {k: v for k, v in doc.items() if k not in ("from", "to")}); return
+    try: crm("POST", "/api/resource/CRM%20Call%20Log", doc)
+    except Exception as e: log("CRM call log failed", cur["lead"], str(e)[:200])
+
+
+def crm_outcome(sid, outcome, intent):
+    body = {"call_outcome": outcome}
+    if intent: body["intent"] = intent
+    if DRY: log("DRY would set outcome", sid, body); return
+    crm("PUT", f"/api/resource/CRM%20Call%20Log/{sid}", body)
+
+
+# ---------------------------------------------------------------- commands (run names of dialler-cmd.yml)
+def read_commands(pages=1):
+    out = []
+    for p in range(1, pages + 1):
+        runs = gh("GET", f"/actions/workflows/dialler-cmd.yml/runs?per_page=100&page={p}").get("workflow_runs", [])
+        for r in runs:
+            parts = (r.get("display_title") or "").split("|")
+            if len(parts) < 6 or parts[0] != "dialler": continue
+            out.append({"id": r["id"], "at": r["created_at"], "agent": parts[1], "cmd": parts[2], "arg": parts[3], "req": parts[4], "by": parts[5]})
+        if len(runs) < 100: break
+    return sorted(out, key=lambda x: x["id"])
+
+
+def start_engine():
+    gh("POST", "/actions/workflows/dialler.yml/dispatches", {"ref": "main"})
+
+
+# ---------------------------------------------------------------- status branch
+def publish(st):
+    if DRY or not GH:
+        open(os.path.join(tempfile.gettempdir(), "dialler-status.json"), "w").write(json.dumps(st, indent=1)); return
+    d = tempfile.mkdtemp()
+    json.dump(st, open(os.path.join(d, "status.json"), "w"), indent=1)
+    url = f"https://x-access-token:{GH}@github.com/{REPO}.git"
+    subprocess.run(["git", "init", "-q", "-b", "dialler-status"], cwd=d, check=True)
+    subprocess.run(["git", "add", "status.json"], cwd=d, check=True)
+    subprocess.run(["git", "-c", "user.name=GEMS Auto dialler", "-c", "user.email=gemseducationindia@users.noreply.github.com",
+                    "commit", "-q", "-m", "Dialler status"], cwd=d, check=True)
+    for i in range(3):
+        if subprocess.run(["git", "push", "-q", "-f", url, "dialler-status"], cwd=d).returncode == 0: return
+        time.sleep(2 ** i)
+    log("status push failed")
+
+
+# ---------------------------------------------------------------- engine
+def in_window(t=None):
+    t = t or now()
+    if t.weekday() not in D["days"]: return False
+    hm = t.strftime("%H:%M")
+    return D["start"] <= hm < D["end"]
+
+
+class Agent:
+    def __init__(self, a):
+        self.a = a; self.on = False; self.list = "dnp"; self.since = None; self.by = ""
+        self.paused = None          # engine pause reason ("missed")
+        self.cur = None             # live call {sid, lead, phone, started}
+        self.wait = None            # waiting for outcome {sid, lead, until}
+        self.missed = 0; self.state = "off"; self.last_req = ""
+        self.today = {"date": now().date().isoformat(), "dialled": 0, "answered": 0, "talk": 0, "missed": 0}
+        self.recent = []            # last few calls for the page: {at, lead, result, talk, outcome}
+
+    def count(self, k, n=1):
+        if self.today["date"] != now().date().isoformat(): self.today = {"date": now().date().isoformat(), "dialled": 0, "answered": 0, "talk": 0, "missed": 0}
+        self.today[k] += n
+
+
+def run():
+    t0 = time.time()
+    me = int(os.environ.get("GITHUB_RUN_ID", "0") or 0)
+    A = {a["email"]: Agent(a) for a in AGENTS}
+    engine_calls = {}               # number -> [(time, connected)] made by this run, so limits hold before the CRM catches up
+    dialling = set()                # numbers on a live call (a duplicate owned by two counsellors is not called twice)
+    lists, lists_at = None, 0
+    seen_cmd = 0
+    pushed, last_push = None, 0
+    idle_since = time.time()
+    cmd_at = 0
+    errors = []
+
+    def apply(c):
+        ag = A.get(c["agent"])
+        if not ag: return
+        if c["cmd"] == "start":
+            ag.on = True; ag.list = c["arg"] if c["arg"] in LISTS else "dnp"; ag.since = c["at"]; ag.by = c["by"]; ag.paused = None; ag.missed = 0
+        elif c["cmd"] == "stop":
+            ag.on = False; ag.since = c["at"]; ag.by = c["by"]
+        elif c["cmd"] == "outcome":
+            sid, _, rest = c["arg"].partition(":")
+            oc, _, it = rest.partition(":")
+            if oc in OUTCOMES:
+                try: crm_outcome(sid, OUTCOMES[oc], INTENTS.get(it))
+                except Exception as e: errors.insert(0, f"{now():%H:%M} outcome for {ag.a['name']}: {str(e)[:120]}")
+                for r in ag.recent:
+                    if r.get("sid") == sid: r["outcome"] = OUTCOMES[oc]
+            if ag.wait and ag.wait["sid"] == sid: ag.wait = None
+        ag.last_req = c["req"]
+
+    # who is on: the latest start/stop per counsellor
+    try:
+        for c in read_commands(pages=5):
+            if c["cmd"] in ("start", "stop"): apply(c)
+            seen_cmd = max(seen_cmd, c["id"])
+    except Exception as e:
+        log("couldn't read commands", e); errors.insert(0, f"{now():%H:%M} commands: {str(e)[:120]}")
+    for ag in A.values(): ag.wait = None
+    log("on:", [ag.a["name"] for ag in A.values() if ag.on])
+
+    while True:
+        t = now()
+        # commands (every 8 s: the Actions API allows 1,000 calls an hour for this run)
+        if time.time() - cmd_at >= 8:
+          cmd_at = time.time()
+          try:
+            for c in read_commands():
+                if c["id"] > seen_cmd: log("command", c["agent"], c["cmd"], c["arg"], c["by"]); apply(c); seen_cmd = c["id"]
+          except Exception as e: log("commands", str(e)[:120])
+        anyone = any(ag.on for ag in A.values())
+        # lists: at start, every 20 minutes, and after a switch-on
+        if lists is None or time.time() - lists_at > 20 * 60:
+            try: lists = build_lists(engine_calls); lists_at = time.time()
+            except Exception as e: log("lists", e); errors.insert(0, f"{t:%H:%M} lists: {str(e)[:150]}")
+        recent = []
+        if anyone and in_window(t):
+            try: recent = exo_recent()
+            except Exception as e: log("exotel", str(e)[:120]); errors.insert(0, f"{t:%H:%M} Exotel: {str(e)[:120]}")
+        for ag in A.values():
+            a = ag.a
+            # a live call: follow it to the end
+            if ag.cur:
+                try: c = exo_call(ag.cur["sid"])
+                except Exception as e: log("call status", e); continue
+                if c.get("Status") in ("completed", "failed", "busy", "no-answer", "canceled"):
+                    det = c.get("Details") or {}
+                    talk = int(det.get("ConversationDuration") or 0)
+                    leg1 = det.get("Leg1Status")
+                    n = last10(ag.cur["phone"]); dialling.discard(n)
+                    agent_up = leg1 == "completed" or talk > 0 or det.get("Leg2Status") not in (None, "", "null")
+                    if not agent_up:
+                        ag.missed += 1; ag.count("missed")
+                        ag.recent.insert(0, {"at": t.isoformat(timespec="seconds"), "lead": ag.cur["lead"], "result": "you_missed"})
+                        if ag.missed >= D["missed_agent_pause"]: ag.paused = "missed"; log(a["name"], "paused: missed", ag.missed)
+                    else:
+                        ag.missed = 0; ag.count("dialled")
+                        engine_calls.setdefault(n, []).append((t, talk > 0))
+                        crm_log_call(a, ag.cur, c)
+                        res = "answered" if talk > 0 else "no_answer"
+                        if talk > 0:
+                            ag.count("answered"); ag.count("talk", talk)
+                            ag.wait = {"sid": ag.cur["sid"], "lead": ag.cur["lead"], "until": (t + timedelta(seconds=D["outcome_wait_secs"])).isoformat(timespec="seconds")}
+                        ag.recent.insert(0, {"at": t.isoformat(timespec="seconds"), "lead": ag.cur["lead"], "sid": ag.cur["sid"], "result": res, "talk": talk,
+                                             "outcome": None if talk > 0 else "Did not pick up"})
+                    del ag.recent[12:]
+                    for e in (lists or {}).get(a["email"], {}).get(ag.list, []):
+                        if e["phone"] == ag.cur["phone"]: e["state"], e["last"] = number_state([], engine_calls.get(n, []))[0], t.isoformat()
+                    ag.cur = None
+                else:
+                    ag.state = "calling"; continue
+            if not ag.on: ag.state = "off"; continue
+            if ag.paused: ag.state = "paused_missed"; continue
+            if not in_window(t): ag.state = "outside_hours"; continue
+            if ag.wait and t.isoformat() < ag.wait["until"]: ag.state = "outcome"; continue
+            ag.wait = None
+            busy, why = agent_busy(a, recent)
+            if busy: ag.state = why; continue
+            # next number
+            q = (lists or {}).get(a["email"], {}).get(ag.list, [])
+            nxt = None
+            for e in q:
+                if e["state"] != "ready" or last10(e["phone"]) in dialling: continue
+                st, _ = number_state([], engine_calls.get(last10(e["phone"]), []))
+                if st != "ready": e["state"] = st; continue
+                nxt = e; break
+            if not nxt: ag.state = "list_done"; continue
+            try:
+                sid = exo_dial(a, nxt["phone"], nxt["lead"])
+                ag.cur = {"sid": sid, "lead": nxt["lead"], "phone": nxt["phone"], "started": t.isoformat(timespec="seconds")}
+                nxt["state"] = "calling"; dialling.add(last10(nxt["phone"])); ag.state = "calling"
+                log(a["name"], "dialling", nxt["lead"])
+            except Exception as e:
+                nxt["state"] = "failed"; errors.insert(0, f"{t:%H:%M} dial for {a['name']}: {str(e)[:150]}"); log("dial failed", e)
+        # publish
+        st = {"updated": t.isoformat(timespec="seconds"), "run": me, "window": f"{D['start']}-{D['end']}", "in_window": in_window(t), "dry": DRY,
+              "errors": errors[:8], "agents": []}
+        for ag in A.values():
+            L = (lists or {}).get(ag.a["email"], {})
+            q = L.get(ag.list, [])
+            st["agents"].append({"name": ag.a["name"], "email": ag.a["email"], "on": ag.on, "list": ag.list, "state": ag.state, "since": ag.since, "by": ag.by,
+                                 "req": ag.last_req, "lead": ag.cur["lead"] if ag.cur else None, "wait": ag.wait, "today": ag.today, "recent": ag.recent[:8],
+                                 "counts": L.get("counts", {}), "next": [e["lead"] for e in q if e["state"] == "ready"][:5]})
+        body = json.dumps({k: v for k, v in st.items() if k != "updated"}, sort_keys=True, default=str)
+        if body != pushed or time.time() - last_push > 60:
+            try: publish(st); pushed, last_push = body, time.time()
+            except Exception as e: log("publish", e)
+        # stop: nobody on for 10 minutes, after the window, or near the 6-hour job limit (hand over to a fresh run)
+        busy_any = any(ag.cur for ag in A.values())
+        if anyone or busy_any: idle_since = time.time()
+        if not busy_any:
+            if time.time() - idle_since > 10 * 60 or (not in_window(t) and t.strftime("%H:%M") >= D["end"]):
+                log("stopping: " + ("calling hours over" if anyone else "nobody on")); break
+            if time.time() - t0 > MAX_RUN:
+                log("handing over to a fresh run")
+                if GH and not DRY: start_engine()
+                break
+        time.sleep(4)
+    for ag in A.values(): ag.state = "off" if not ag.on else "engine_stopped"
+    st["agents"] = [dict(x, state=A[x["email"]].state, lead=None) for x in st["agents"]]
+    st["updated"] = now().isoformat(timespec="seconds"); st["stopped"] = True
+    try: publish(st)
+    except Exception as e: log("publish", e)
+
+
+def kick():
+    # always ask for an engine: if one is running, this queues one more that starts when it stops (the concurrency group keeps
+    # at most one waiting), so a Start pressed just as the engine goes idle is never lost
+    if os.environ.get("DIALLER_CMD") == "start": start_engine(); print("engine requested")
+
+
+def show_lists():
+    L = build_lists()
+    for a in AGENTS:
+        c = L[a["email"]]["counts"]
+        print(a["name"], json.dumps(c))
+        for kind in LISTS:
+            print("  first", kind, [e["lead"] for e in L[a["email"]][kind] if e["state"] == "ready"][:5])
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "lists": show_lists()
+    elif cmd == "run": run()
+    elif cmd == "kick": kick()
+    else: sys.exit(__doc__)

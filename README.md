@@ -36,3 +36,23 @@ the enquiry funnel. Every number is explained in insights.py.
   signed-in login's key. Nothing readable is public.
 - Refresh: a Claude scheduled task runs `bash refresh_insights.sh` hourly, 9 am to 9 pm IST, Mon to Sat, with this repo and
   gems-call-audit-data attached and FRAPPE_API_KEY / FRAPPE_API_SECRET in its environment.
+
+## Auto dialler tab
+
+Each central counsellor has her own dialler with two lists of the leads she owns (open, not converted): **Last call not
+answered** (last_call_outcome "Did not pick up") and **Never connected**. Managers and admins see all three; a **Central
+counsellor** login (made on the hub) sees only her own dialler, with Start / Pause and the outcome buttons.
+
+- **Engine**: `.github/workflows/dialler.yml` → `dialler.py run`. Starts at 8:00 am IST Mon to Sat and whenever someone presses
+  Start; dials only 9 am to 7 pm, stops when nobody has been on for 10 minutes or calling hours are over.
+- **One call at a time, paced by the counsellor**: Exotel connect calls her phone first and dials the parent only when she
+  answers, from her own ExoPhone (team.json `caller_id`). Before each dial it checks she is not on any Exotel call (inbound or
+  outbound) and has had a 45 second break since her last call. Two unanswered calls on her side pause her dialler.
+- **Limits per number** (team.json `dialler`): 2 dials a day, 3 hours apart; after 6 unanswered tries in a row the number rests.
+  Siblings and duplicates sharing a number are dialled once.
+- **CRM**: every call where the parent was dialled becomes a CRM Call Log linked to the lead (not answered: "Did not pick up").
+  When the parent answered, the counsellor picks the outcome on the page (the next call waits up to 2 minutes).
+- **Commands** (Start, Pause, outcome) are "Auto dialler command" runs (`dialler-cmd.yml`); the command is in the run name and
+  the engine reads it within about 8 seconds. The engine's status (lead ids and counts only, no names or numbers) is on the
+  `dialler-status` branch.
+- Every switch starts off. Read-only check of today's lists: `python dialler.py lists`. Test without calls: `DRY=1 python dialler.py run`.

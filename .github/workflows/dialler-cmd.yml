@@ -1,0 +1,26 @@
+# Auto dialler command from the Central Team Manager page: start (with the list), stop, or the outcome of a call.
+# The command travels in the run name, which the running engine (dialler.yml) reads within seconds; this job only makes
+# sure an engine is running after a Start.
+name: Auto dialler command
+run-name: "dialler|${{ inputs.agent }}|${{ inputs.cmd }}|${{ inputs.arg }}|${{ inputs.req }}|${{ inputs.by }}"
+on:
+  workflow_dispatch:
+    inputs:
+      agent: {description: "counsellor email", required: true}
+      cmd: {description: "start, stop or outcome", required: true, type: choice, options: [start, stop, outcome]}
+      arg: {description: "start: dnp or never; outcome: <call sid>:<spoke|callback|followup|nopick|wrong>[:hot|warm|cold]", required: false, default: ""}
+      req: {description: "request id from the page", required: false, default: ""}
+      by: {description: "who pressed it", required: false, default: ""}
+permissions: {actions: write}
+jobs:
+  kick:
+    if: inputs.cmd == 'start'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make sure the engine is running
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DIALLER_CMD: ${{ inputs.cmd }}
+        run: python dialler.py kick
