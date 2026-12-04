@@ -94,8 +94,8 @@
     if (C.me.agent) agents = agents.filter((a) => a.email === C.me.agent);
     if (!agents.length) parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, "No dialler for this login.")));
     else parts.push(h("div", { class: "agents" }, agents.map((a) => card(a, stale))));
-    if (!ST) parts.push(h("p", { class: "note" }, "Counts appear once the dialler has run today (8 am, or when someone presses Start)."));
-    parts.push(h("p", { class: "note" }, "While the dialler runs, lists update from the CRM every 20 minutes. A number is dialled at most twice a day, 3 hours apart, and rests after 6 unanswered tries in a row. Leads owned by the counsellor only; Junk, Lost and converted leads are left out."));
+    if (!ST) parts.push(h("p", { class: "note" }, "Counts appear once the lists are built (8 am daily)."));
+    parts.push(h("p", { class: "note" }, "Lists refresh from the CRM every 20 minutes, 8 am to 7 pm Mon to Sat, and straight away when someone presses Start. A number is dialled at most twice a day, 3 hours apart, and rests after 6 unanswered tries in a row. Leads owned by the counsellor only; Junk, Lost and converted leads are left out."));
     EL.replaceChildren(...parts);
   }
 
