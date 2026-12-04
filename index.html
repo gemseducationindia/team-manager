@@ -182,6 +182,13 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
 .sc-pill { font-weight: 700; padding: 1px 9px; border-radius: 980px; font-size: 13px; }
 .sc-pill.ok { background: var(--ok-tint); color: var(--ok); } .sc-pill.bad { background: var(--bad-tint); color: var(--bad); } .sc-pill.mid { background: var(--warn-tint); color: var(--warn); }
 .wrap.wide { max-width: 1120px; }
+/* auto dialler */
+.dstate.live { color: var(--cyan-ink); } .dstate.wait { color: var(--muted); } .dstate.askst { color: var(--warn); } .dstate.bad { color: var(--bad); }
+.agent.on .dstate.wait { color: var(--muted); } .agent.on .dstate.askst { color: var(--warn); } .agent.on .dstate.bad { color: var(--bad); } .agent.on .dstate.live { color: var(--cyan-ink); }
+#dialler .agent { align-content: start; } #dialler .seg-ctl button { white-space: nowrap; }
+.ask { display: grid; gap: 8px; padding: 12px; border-radius: 10px; background: var(--warn-tint); font-size: 14px; }
+.ask a, .recent a, .dstate a { color: var(--cyan-ink); text-decoration: none; }
+.recent { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
 </style>
 </head>
 <body>
@@ -208,12 +215,15 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   <div class="wrap" id="tabsWrap"><nav class="tabs" role="tablist">
     <button class="tab on" id="tabMgmt" role="tab">User Management</button>
     <button class="tab" id="tabIns" role="tab">User Insights</button>
+    <button class="tab" id="tabDial" role="tab">Auto dialler</button>
   </nav></div>
   <main class="wrap" id="page"></main>
   <main class="wrap" id="insights" hidden></main>
+  <main class="wrap" id="dialler" hidden></main>
 </div>
 
 <script src="insights.js"></script>
+<script src="dialler.js"></script>
 <script>
 (() => {
   "use strict";
@@ -242,6 +252,18 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
   const uidOf = async (name) => hex(await crypto.subtle.digest("SHA-256", enc("gems-productivity:" + name.trim().toLowerCase()))).slice(0, 32);
   const users = async () => (await fetch("../gems-team-productivity/users.json?t=" + Date.now(), { cache: "no-store" })).json();
+  // central counsellors (team.json): a counsellor login carries the hashed CRM user name of the counsellor it belongs to
+  const AGENTS = [{ name: "Arya", email: "arya.suresh@gemsedu.in" }, { name: "Minakshi", email: "minakshi.sharma@gemsedu.in" }, { name: "Ritu", email: "ritu.sharma@gemsedu.in" }];
+  const personOf = async (email) => hex(await crypto.subtle.digest("SHA-256", enc("gems-productivity:person:" + email.split("@")[0].trim().toLowerCase()))).slice(0, 16);
+  async function counsellorOf(u) {
+    try {
+      const r = await fetch("https://raw.githubusercontent.com/gemseducationindia/gems-team-productivity/main/logins.json?t=" + Date.now(), { cache: "no-store" });
+      const e = (await r.json())[u];
+      if (!e || e.campuses !== "counsellor" || !e.person) return null;
+      for (const a of AGENTS) if (await personOf(a.email) === e.person) return a.email;
+    } catch (err) {}
+    return null;
+  }
   const OAEP = { name: "RSA-OAEP", hash: "SHA-256" };
 
   // ---------- sign in: the password opens the login's private key, which opens its GitHub token ----------
@@ -261,7 +283,8 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     const kb = b64(entry.key);
     const inner = JSON.parse(utf8(await crypto.subtle.decrypt({ name: "AES-GCM", iv: kb.slice(0, 12) }, kek, kb.slice(12))));
     const pk = await crypto.subtle.importKey("pkcs8", b64(inner.pk), OAEP, false, ["decrypt"]);
-    ME = { u, name: inner.name, admin: !!entry.admin, manager: !!entry.manager, pk };
+    ME = { u, name: inner.name, admin: !!entry.admin, manager: !!entry.manager, pk, agent: null };
+    if (!ME.admin && !ME.manager) ME.agent = await counsellorOf(u);
     GH = null; CTM = null;
     if (entry.gh) try { GH = await rsaOpen(pk, entry.gh); } catch (e) {}
     if (entry.ctm) try { CTM = await rsaOpen(pk, entry.ctm); } catch (e) {}
@@ -276,7 +299,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
       if (!entry) throw new Error("bad");
       const raw = await derive(entry, $("#pass").value);
       await unlock(u, entry, raw);
-      if (!ME.admin && !ME.manager) { $("#err").textContent = "This login can't manage the central team. Ask the admin to make it a Central Team Manager."; return; }
+      if (!ME.admin && !ME.manager && !ME.agent) { $("#err").textContent = "This login can't open the Central Team Manager. Ask the admin to make it a Central Team Manager or a Counsellor login."; return; }
       SESS = { u, k: toB64(raw) };
       if ($("#keep").checked) store.set(SESS);
       $("#pass").value = "";
@@ -289,7 +312,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   (async () => {
     const s = store.get();
     if (s && s.u && s.k) {
-      try { const entry = (await users())[s.u]; if (entry) { await unlock(s.u, entry, b64(s.k)); if (ME.admin || ME.manager) { SESS = s; boot(); return; } } } catch (e) {}
+      try { const entry = (await users())[s.u]; if (entry) { await unlock(s.u, entry, b64(s.k)); if (ME.admin || ME.manager || ME.agent) { SESS = s; boot(); return; } } } catch (e) {}
     }
     showGate();
   })();
@@ -416,7 +439,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     throw new Error("Someone else is saving logins right now, try again in a minute");
   }
   const wrapFor = async (pub, s) => toB64(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, await crypto.subtle.importKey("spki", b64(pub), OAEP, false, ["encrypt"]), enc(s)));
-  const needsCtm = (e) => e.manager || e.admin;
+  const needsCtm = (e) => e.manager || e.admin || e.campuses === "counsellor";   // counsellors: their own auto dialler
   async function sealCtm(tok, onlyMissing) {
     const sealed = {};
     const L = await edit("logins.json", "main", async (L) => {
@@ -487,30 +510,47 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     $("#page").replaceChildren(...parts);
   }
 
-  // ---------- tabs: User Management (switching agents on and off) and User Insights ----------
+  // ---------- tabs: User Management (switches), User Insights, Auto dialler. A counsellor login sees only her own dialler ----------
+  async function readDialler() {
+    let r = await api(`/contents/status.json?ref=dialler-status&t=${Date.now()}`);
+    if (r.status === 401 || r.status === 403) r = await api(`/contents/status.json?ref=dialler-status&t=${Date.now()}`, {}, null);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error("Couldn't read the dialler status (GitHub " + r.status + ")");
+    const j = await r.json();
+    return JSON.parse(utf8(b64(j.content.replace(/\n/g, ""))));
+  }
+  async function dialCmd(inputs) {
+    if (!TOKEN) throw new Error("This login isn't connected yet. Ask the admin to open this page once to give it access.");
+    const r = await api("/actions/workflows/dialler-cmd.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs }) });
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 || r.status === 404 ? "GitHub didn't accept this login's access token. Ask the admin to set it again." : "GitHub " + r.status);
+  }
   function showTab(t) {
-    const ins = t === "insights";
-    $("#tabMgmt").classList.toggle("on", !ins); $("#tabIns").classList.toggle("on", ins);
-    $("#page").hidden = ins; $("#insights").hidden = !ins;
-    document.querySelectorAll(".wrap").forEach((w) => w.classList.toggle("wide", ins));
-    try { localStorage.setItem("ctm-tab", t); } catch (e) {}
-    if (ins && window.TeamInsights) window.TeamInsights.mount($("#insights"), { h, pk: ME.pk, u: ME.u, repo: REPO });
+    if (ME.agent) t = "dialler";
+    const tabs = { mgmt: ["#tabMgmt", "#page"], insights: ["#tabIns", "#insights"], dialler: ["#tabDial", "#dialler"] };
+    for (const [k, [b, m]] of Object.entries(tabs)) { $(b).classList.toggle("on", k === t); $(m).hidden = k !== t; }
+    document.querySelectorAll(".wrap").forEach((w) => w.classList.toggle("wide", t !== "mgmt"));
+    try { if (!ME.agent) localStorage.setItem("ctm-tab", t); } catch (e) {}
+    if (t === "insights" && window.TeamInsights) window.TeamInsights.mount($("#insights"), { h, pk: ME.pk, u: ME.u, repo: REPO });
+    if (t === "dialler" && window.TeamDialler) window.TeamDialler.mount($("#dialler"), { h, me: { name: ME.name, agent: ME.agent, manager: !ME.agent },
+      agents: AGENTS, canSend: !!TOKEN, read: readDialler, dispatch: dialCmd });
   }
   $("#tabMgmt").onclick = () => showTab("mgmt");
   $("#tabIns").onclick = () => showTab("insights");
+  $("#tabDial").onclick = () => showTab("dialler");
 
   async function boot() {
     $("#gate").hidden = true; $("#app").hidden = false;
     let t = "mgmt"; try { t = localStorage.getItem("ctm-tab") || "mgmt"; } catch (e) {}
-    showTab(t);
     $("#whoName").textContent = ME.name;
+    if (ME.agent) { $("#tabsWrap").hidden = true; showTab("dialler"); return; }   // a counsellor: only her own dialler
+    showTab(t);
     try { S.st = await readStatus(); } catch (e) {}
     render();
     // the published status may be old or changed in the CRM since: read the live state when the page opens
     if (TOKEN && (!S.st || Date.now() - new Date(S.st.updated) > 2 * 60 * 1000)) check();
   }
   setInterval(async () => {   // pick up changes another manager made
-    if (!ME || document.hidden || S.busy || S.checking) return;
+    if (!ME || ME.agent || document.hidden || S.busy || S.checking) return;
     try { const s = await readStatus(); if (s && (!S.st || s.updated !== S.st.updated)) { S.st = s; render(); } } catch (e) {}
   }, 60 * 1000);
 })();
