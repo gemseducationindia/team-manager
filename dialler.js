@@ -57,7 +57,9 @@
         h("span", { class: "lcount" }, n == null ? "–" : String(n), h("small", null, "to call")));
     }));
     const lockNote = on ? h("p", { class: "note" }, "Pause to change the list.") : null;
-    const btn = h("button", { class: "btn " + (on ? "" : "dark"), disabled: !!p || !C.canSend, onclick: () => send(a.email, on ? "stop" : "start", list) }, on ? "Pause" : "Start");
+    const resume = on && st === "paused_missed";   // paused after two missed calls: Start picks up again
+    const btn = h("button", { class: "btn " + (on && !resume ? "" : "dark"), disabled: !!p || !C.canSend,
+      onclick: () => send(a.email, on && !resume ? "stop" : "start", list) }, on && !resume ? "Pause" : "Start");
     const parts = [
       h("div", { class: "arow" }, h("span", { class: "av" }, a.name[0]), h("div", null, h("div", { class: "nm" }, a.name), h("div", { class: "state dstate " + cls }, txt,
         a.lead ? h("span", null, " · ", lead(a.lead)) : null)), h("div", { style: "margin-left:auto" }, btn)),
