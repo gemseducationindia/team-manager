@@ -1,0 +1,134 @@
+{
+ "updated": "2026-12-05T19:00:04+05:30",
+ "run": 47512544511,
+ "window": "09:00-19:00",
+ "in_window": false,
+ "dry": false,
+ "errors": [],
+ "agents": [
+  {
+   "name": "Arya",
+   "email": "arya.suresh@gemsedu.in",
+   "on": false,
+   "list": "dnp",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-05",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "dnp": {
+     "total": 346,
+     "ready": 336,
+     "done_today": 6,
+     "later": 2,
+     "resting": 2
+    },
+    "never": {
+     "total": 336,
+     "ready": 329,
+     "later": 3,
+     "done_today": 3,
+     "resting": 1
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-07645",
+    "CRM-LEAD-2026-07608",
+    "CRM-LEAD-2026-07582",
+    "CRM-LEAD-2026-07571",
+    "CRM-LEAD-2026-07556"
+   ]
+  },
+  {
+   "name": "Minakshi",
+   "email": "minakshi.sharma@gemsedu.in",
+   "on": false,
+   "list": "dnp",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-05",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "dnp": {
+     "total": 505,
+     "later": 6,
+     "ready": 497,
+     "done_today": 2
+    },
+    "never": {
+     "total": 364,
+     "ready": 359,
+     "later": 5
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-07670",
+    "CRM-LEAD-2026-07649",
+    "CRM-LEAD-2026-07618",
+    "CRM-LEAD-2026-07617",
+    "CRM-LEAD-2026-07609"
+   ]
+  },
+  {
+   "name": "Ritu",
+   "email": "ritu.sharma@gemsedu.in",
+   "on": false,
+   "list": "dnp",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-05",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "dnp": {
+     "total": 183,
+     "later": 1,
+     "done_today": 1,
+     "ready": 181
+    },
+    "never": {
+     "total": 73,
+     "ready": 72,
+     "later": 1
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-07647",
+    "CRM-LEAD-2026-07644",
+    "CRM-LEAD-2026-07639",
+    "CRM-LEAD-2026-07634",
+    "CRM-LEAD-2026-07613"
+   ]
+  }
+ ],
+ "stopped": true
+}
