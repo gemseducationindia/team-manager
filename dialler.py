@@ -33,6 +33,10 @@ How it works
   the lead (linked to the call log), next contact date on the lead, and a task assigned to the counsellor. No emails to parents.
 - Lead status (Jay, 7 Dec): when the parent answers a dialler call, or a call is logged on the page, the lead's SLA status goes
   Open -> Replied, and if the call connected a New lead becomes Contacted (only from New).
+- Status, campus and visit on the page (Jay, 7 Dec): the form shows the lead's status (Contacted picked by itself after a connected
+  call), a campus to set or fix, and Visit Scheduled asks for a date and time. Saving books the visit through the CRM's own
+  gems_crm.visits.book (status Visit Scheduled, family handed to the school's counsellor by the campus round robin), then checks
+  the hand-off and uses gems_crm.desks.hand_over if the lead is still on the corporate desk. Lost needs a lost reason.
 
 Needs CRM_TOKEN (or FRAPPE_API_KEY + FRAPPE_API_SECRET), EXOTEL_API_KEY + EXOTEL_API_TOKEN, and for run/kick GITHUB_TOKEN +
 GITHUB_REPOSITORY (set by Actions).
@@ -308,7 +312,7 @@ def crm_outcome(sid, outcome, intent):
 LOGINS_URL = "https://raw.githubusercontent.com/gemseducationindia/gems-team-productivity/main/logins.json"
 CARD_FIELDS = ["name", "lead_name", "first_name", "last_name", "student_name", "territory", "grade_applied", "academic_year", "curriculum",
                "status", "intent", "last_call_outcome", "last_attempt_at", "calls_made", "calls_connected", "visit_state", "next_visit_on",
-               "next_contact_date", "source", "utm_campaign", "current_school", "sibling_in_school", "creation"]
+               "next_contact_date", "source", "utm_campaign", "current_school", "sibling_in_school", "creation", "desk"]
 b64e = lambda b: base64.b64encode(b).decode()
 person_of = lambda email: hashlib.sha256(("gems-productivity:person:" + email.split("@")[0].strip().lower()).encode()).hexdigest()[:16]
 
@@ -416,8 +420,11 @@ def save():
         if DRY: log("DRY would update lead", lead_upd)
         else: crm("PUT", f"/api/resource/CRM%20Lead/{lead}", lead_upd)
         done.append("lead")
-    moved = lead_touch(lead, outcome in CONNECTED)
+    # campus, status and visit picked on the page (Jay, 7 Dec)
+    want = f.get("status") or ""
+    moved = lead_touch(lead, outcome in CONNECTED and not want)   # a status she picked wins over the automatic New -> Contacted
     if moved: done.append("lead " + ", ".join(f"{k}={v}" for k, v in moved.items()))
+    done += lead_stage(lead, d, f, a)
     if (task.get("title") or "").strip():
         due = task.get("due") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", task.get("due") or "") else None
         t = {"title": task["title"].strip()[:140], "description": f"Added by {by} from the auto dialler", "status": "Todo", "priority": "Medium",
@@ -427,6 +434,61 @@ def save():
         else: crm("POST", "/api/resource/CRM%20Task", t)
         done.append("task")
     print("saved:", lead, ", ".join(done) or "nothing to save", "" if have or not sid else "(call log not found, outcome not set)")
+
+
+STATUSES = ("New", "Contacted", "Visit Scheduled", "Lost", "Junk")
+
+
+def campuses():
+    """The campuses a lead can belong to: CRM territories with a campus address (the 12 schools), not the regions."""
+    return {t["name"] for t in crm_list("CRM Territory", ["name", "gems_address", "is_group"], [["is_group", "=", 0]]) if t.get("gems_address")}
+
+
+def lead_stage(lead, d, f, a):
+    """Campus, status and visit from the page. Visit Scheduled books the visit the way the CRM's own Book a visit button does
+    (gems_crm.visits.book), which sets the status and hands a corporate-desk family to the school's counsellor (campus round robin);
+    if the lead is somehow still on the corporate desk after that, it is handed over with the CRM's Hand to school (gems_crm.desks.hand_over).
+    No message goes to the parent: GEMS Admissions Settings keeps every family message off. Returns what changed."""
+    done, q = [], urllib.parse.quote(lead)
+    campus, want = f.get("campus") or "", f.get("status") or ""
+    if campus and campus != d.get("territory"):
+        if campus not in campuses(): sys.exit(f"unknown campus {campus!r}")
+        if DRY: log("DRY would set campus", campus)
+        else: crm("PUT", f"/api/resource/CRM%20Lead/{q}", {"territory": campus})
+        done.append("campus")
+    elif not campus: campus = d.get("territory") or ""
+    if not want or want not in STATUSES: return done
+    if want == "Visit Scheduled":
+        v = f.get("visit") or {}
+        at = v.get("at") or ""
+        if not at and d.get("status") == "Visit Scheduled": return done   # already booked and not moved
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", at): sys.exit("visit needs a date and time")
+        if not campus: sys.exit("visit needs a campus")
+        notes = (v.get("notes") or "").strip()[:1000]
+        if DRY: log("DRY would book visit", at, campus); return done + ["visit"]
+        args = {"enquiry": lead, "scheduled_on": at + ":00"}
+        if notes: args["notes"] = notes
+        crm("POST", "/api/method/gems_crm.visits.book", args)
+        done.append("visit booked " + at)
+        e = crm("GET", f"/api/resource/CRM%20Lead/{q}")["data"]
+        if e.get("status") != "Visit Scheduled":
+            crm("PUT", f"/api/resource/CRM%20Lead/{q}", {"status": "Visit Scheduled"})
+        if e.get("desk") == "Central":
+            r = crm("POST", "/api/method/gems_crm.desks.hand_over", {"doctype": "CRM Lead", "name": lead, "campus": campus}).get("message") or {}
+            log("handed over", lead, "->", (r.get("counsellor") or "?"))
+        e = crm("GET", f"/api/resource/CRM%20Lead/{q}")["data"]
+        done.append(f"school {e.get('desk')} owner {str(e.get('lead_owner') or '').split('@')[0]}")
+        return done
+    if want == d.get("status"): return done
+    upd = {"status": want}
+    if want == "Lost":
+        reason = f.get("lost_reason") or ""
+        names = {r["name"] for r in crm_list("CRM Lost Reason", ["name"], [])}
+        if reason not in names: sys.exit("Lost needs a lost reason from the CRM list")
+        upd["lost_reason"] = reason
+    if DRY: log("DRY would set", upd)
+    else: crm("PUT", f"/api/resource/CRM%20Lead/{q}", upd)
+    return done + ["status " + want]
 
 
 # ---------------------------------------------------------------- commands (run names of dialler-cmd.yml)
