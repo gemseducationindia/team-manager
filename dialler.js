@@ -17,6 +17,19 @@
     engine_stopped: ["Sleeping. Starts again at 9 am", "wait"], starting: ["Starting…", "wait"],
   };
   const OUT = [["spoke", "Spoke to parent"], ["callback", "Call back later"], ["followup", "Asked for follow-up"], ["wrong", "Wrong number"], ["nopick", "Did not pick up"]];
+  const CONN = new Set(["spoke", "callback", "followup"]);
+  // lead status, campus and visit (Jay, 7 Dec). Campuses = CRM territories that are schools; the save job checks both lists live.
+  const STATUSES = ["New", "Contacted", "Visit Scheduled", "Lost", "Junk"];
+  const CAMPUSES = ["GEMS Millennium School - Gurugram", "GEMS Millennium School - Indirapuram", "GEMS Millennium School - Varanasi", "GEMS Millennium School - Raipur",
+    "GEMS School of Excellence - Lucknow", "GEMS School of Excellence - Jodhpur", "GEMS Millennium School - Kalyan", "GEMS Millennium School - Vikhroli",
+    "GEMS Millennium School - Kochi", "GEMS Modern Academy - Kochi", "Little GEMS - Kochi", "GEMS Modern Academy - Coimbatore"];
+  const LOST = ["Chose another school", "Fee too high", "Relocating out of city", "Distance / transport not viable", "No seat in requested grade",
+    "Deferred to next academic year", "Did not clear interaction", "Unreachable", "Offer lapsed", "Out of zone", "Duplicate or invalid enquiry", "Not recorded",
+    "Continuing in the same previous school", "Not looking for admission", "Grade not available", "Test lead", "Wrong or invalid number",
+    "Job seeker, not admission", "Already a GEMS student", "Board / curriculum not offered", "Timings / facility not suitable", "Special needs / not eligible"];
+  const short = (c) => c.replace(/^GEMS /, "").replace("Millennium School", "GMS").replace("School of Excellence", "GSE").replace("Modern Academy", "GMA").replace(" - ", " ");
+  // the status a call leads to: a connected call moves a New lead to Contacted, unless she picked a status herself
+  const autoStatus = (f, L) => { if (!f.statusSet) f.status = L.status === "New" && CONN.has(f.outcome) ? "Contacted" : L.status || "New"; };
   const RES = { answered: "Answered", no_answer: "Not answered", you_missed: "You missed it" };
   let h, C = null, EL = null, ST = null, ERR = null, timer = null, PEND = {}, INTENT = {}, SEL = {};
   const CARDS = {};          // card.c -> opened lead card (or null if this login has no key for it)
@@ -112,7 +125,9 @@
     draw();
     try {
       const data = await sealLog({ v: 1, agent: a.email, lead: a.card.lead, sid, outcome: f.outcome, intent: f.intent || "", next: f.next || "",
-        note: (f.note || "").slice(0, 4000), task: f.task ? { title: f.task, due: f.due || "" } : null, by: C.me.name });
+        note: (f.note || "").slice(0, 4000), task: f.task ? { title: f.task, due: f.due || "" } : null, by: C.me.name,
+        status: f.status || "", campus: f.campus || "", lost_reason: f.status === "Lost" ? f.lost : "",
+        visit: f.status === "Visit Scheduled" && f.vdate && f.vtime && (f.vdate + " " + f.vtime) !== f.booked ? { at: f.vdate + " " + f.vtime, notes: f.vnotes || "" } : null });
       SAVE[sid].req = await send(a.email, "log", `${sid}:${f.outcome}${f.intent ? ":" + f.intent : ""}`, data);
     } catch (e) { SAVE[sid] = { state: "failed", msg: e.message }; }
     draw();
@@ -147,26 +162,53 @@
       C.me.agent && FOLLOW && BLOCKED ? h("div", { class: "banner warn" }, "Chrome blocked the lead tab. Click the blocked pop-up icon at the right end of the address bar, choose \"Always allow pop-ups and redirects\" for this site, then click Open lead in CRM once.") : null);
     // the form
     let f = FORM[a.email];
-    if (!f || f.sid !== a.card.sid) f = FORM[a.email] = { sid: a.card.sid, outcome: a.card.answered === false ? "nopick" : "", intent: "", next: "", note: "", task: "", due: "" };
+    if (!f || f.sid !== a.card.sid) {
+      const nv = L.next_visit_on ? String(L.next_visit_on) : "";
+      f = FORM[a.email] = { sid: a.card.sid, outcome: a.card.answered === false ? "nopick" : "", intent: "", next: "", note: "", task: "", due: "",
+        status: "", statusSet: false, campus: CAMPUSES.includes(L.territory) ? L.territory : "", lost: "",
+        vdate: nv.slice(0, 10), vtime: nv.slice(11, 16), vnotes: "", booked: nv.slice(0, 16) };
+      autoStatus(f, L);
+    }
     const set = (k, v) => { f[k] = v; };
     const seg = (k, opts) => h("div", { class: "seg-ctl" }, opts.map(([v, l]) => h("button", { type: "button", class: f[k] === v ? "on" : "",
-      onclick: () => { f[k] = f[k] === v && k === "intent" ? "" : v; draw(); } }, l)));
+      onclick: () => { f[k] = f[k] === v && k === "intent" ? "" : v; if (k === "outcome") autoStatus(f, L); draw(); } }, l)));
+    const sel = (k, opts, ph, after) => h("select", { onchange: (e) => { f[k] = e.target.value; if (after) after(); draw(); } },
+      ph ? h("option", { value: "", selected: !f[k] }, ph) : null, opts.map(([v, l]) => h("option", { value: v, selected: f[k] === v }, l)));
+    const visit = f.status === "Visit Scheduled";
+    const vat = f.vdate && f.vtime ? f.vdate + " " + f.vtime : "";
+    const moved = visit && vat && vat !== f.booked;                       // a new booking, or the visit moved
+    const needVisit = visit && L.status !== "Visit Scheduled" && !vat;
+    const blocked = needVisit || (visit && !f.campus) || (f.status === "Lost" && !f.lost);
+    const why = needVisit ? "Pick the visit date and time" : visit && !f.campus ? "Pick the campus for the visit" : f.status === "Lost" && !f.lost ? "Pick a lost reason" : "";
     const saving = sv && sv.state === "saving", saved = sv && sv.state === "saved";
     let form;
     if (saved) form = h("div", { class: "lpform done" }, h("h4", null, "Saved to the CRM ✓"),
-      h("p", { class: "note" }, "The outcome, intent, note, next contact and task are on the lead. ", lead(a.card.lead)));
+      h("p", { class: "note" }, f.status === "Visit Scheduled" && f.vdate && (f.vdate + " " + f.vtime) !== f.booked
+        ? "Visit booked for " + day(f.vdate) + ", " + f.vtime + ". The " + short(f.campus) + " counsellor has the family now. " : "Outcome, status, campus, note, next contact and task are on the lead. ", lead(a.card.lead)));
     else form = h("form", { class: "lpform logform", onsubmit: (e) => { e.preventDefault(); if (!f.outcome || saving) return; saveLog(a, f); } },
       h("h4", null, "Log this call"), h("p", { class: "note" }, "Saves straight to the CRM. No email goes to the parent."),
       h("label", null, "Outcome"), seg("outcome", OUT),
       h("label", null, "Intent"), seg("intent", [["hot", "Hot"], ["warm", "Warm"], ["cold", "Cold"]]),
+      h("div", { class: "lprow" },
+        h("div", null, h("label", null, "Lead status"), sel("status", STATUSES.map((x) => [x, x]), null, () => { f.statusSet = true; })),
+        h("div", null, h("label", null, "Campus"), sel("campus", CAMPUSES.map((x) => [x, short(x)]), L.territory ? "Pick campus" : "None on the lead: pick"))),
+      L.territory && !CAMPUSES.includes(L.territory) ? h("p", { class: "note" }, "The lead says \"" + L.territory + "\", which is not a school. Pick the right campus.") : null,
+      visit ? h("div", { class: "lpvisit" },
+        h("label", null, L.status === "Visit Scheduled" ? "Visit date and time (change only to move it)" : "Visit date and time"),
+        h("div", { class: "lprow" }, h("input", { type: "date", value: f.vdate, oninput: (e) => { set("vdate", e.target.value); }, onchange: () => draw() }),
+          h("input", { type: "time", value: f.vtime, step: 900, oninput: (e) => { set("vtime", e.target.value); }, onchange: () => draw() })),
+        h("input", { type: "text", value: f.vnotes, maxlength: 300, placeholder: "Note for the school (optional)", oninput: (e) => set("vnotes", e.target.value) }),
+        h("p", { class: "note" }, L.desk === "School" ? "Saving books the visit on the CRM." :
+          "Saving books the visit and hands the family to the " + (f.campus ? short(f.campus) : "campus") + " counsellor (campus round robin). The lead then leaves your list.")) : null,
+      f.status === "Lost" ? h("div", null, h("label", null, "Lost reason"), sel("lost", LOST.map((x) => [x, x]), "Pick a reason")) : null,
       h("label", null, "Next contact date"), h("input", { type: "date", value: f.next, oninput: (e) => set("next", e.target.value) }),
       h("label", null, "Call notes"), h("textarea", { rows: 3, maxlength: 4000, placeholder: "What did the parent say?", oninput: (e) => set("note", e.target.value) }, f.note),
       h("label", null, "Task (optional)"), h("div", { class: "lprow" },
         h("input", { type: "text", value: f.task, maxlength: 140, placeholder: "e.g. Send fee details", oninput: (e) => set("task", e.target.value) }),
         h("input", { type: "date", value: f.due, oninput: (e) => set("due", e.target.value) })),
       sv && sv.state === "failed" ? h("div", { class: "banner bad" }, sv.msg || "Couldn't save.") : null,
-      h("button", { class: "btn dark lpsave", type: "submit", disabled: !f.outcome || saving || !C.canSend || !ST.logkey },
-        saving ? "Saving to the CRM…" : f.outcome ? "Save to CRM" : "Pick an outcome to save"));
+      h("button", { class: "btn dark lpsave", type: "submit", disabled: !f.outcome || blocked || saving || !C.canSend || !ST.logkey },
+        saving ? "Saving to the CRM…" : !f.outcome ? "Pick an outcome to save" : why || (moved ? "Save and book visit" : "Save to CRM")));
     return h("div", { class: "leadpanel" }, head, h("div", { class: "lpgrid" }, info, form));
   }
 
