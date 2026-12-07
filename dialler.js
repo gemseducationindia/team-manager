@@ -1,6 +1,10 @@
 // Auto dialler tab of the Central Team Manager. Reads the engine's live status (dialler-status branch, status.json, written by
 // dialler.py) and sends Start / Stop / call outcome as "Auto dialler command" runs (dialler-cmd.yml). Managers and admins see
 // every counsellor; a counsellor login sees only her own dialler.
+// Lead card: the engine puts the dialled lead's details in status.json encrypted for the logins that may see them; the page
+// opens it with the signed-in login's private key. "Save to CRM" encrypts the form to the dialler's log key and starts a
+// "log" command run, which writes the call log outcome, intent, note, next contact and task to the CRM.
+// Lead tab (counsellor logins): the CRM lead opens in a second tab by itself and that tab moves to each new lead dialled.
 (() => {
   "use strict";
   const CRM = "https://gemseducation.m.frappe.cloud/crm/leads/";
@@ -15,6 +19,54 @@
   const OUT = [["spoke", "Spoke to parent"], ["callback", "Call back later"], ["followup", "Asked for follow-up"], ["wrong", "Wrong number"], ["nopick", "Did not pick up"]];
   const RES = { answered: "Answered", no_answer: "Not answered", you_missed: "You missed it" };
   let h, C = null, EL = null, ST = null, ERR = null, timer = null, PEND = {}, INTENT = {}, SEL = {};
+  const CARDS = {};          // card.c -> opened lead card (or null if this login has no key for it)
+  const FORM = {};           // agent email -> {sid, outcome, intent, next, note, task, due}
+  const SAVE = {};           // call sid -> {state: saving|saved|failed, req, t, msg}
+  let FOLLOW = true, LEADWIN = null, FOLLOWED = null, BLOCKED = false, DIRTY = false;
+  try { FOLLOW = localStorage.getItem("dialler-follow") !== "off"; } catch (e) {}
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const toB64 = (u) => { let s = ""; for (const x of new Uint8Array(u)) s += String.fromCharCode(x); return btoa(s); };
+  const day = (d) => d ? new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+  const OUTLBL = Object.fromEntries(OUT);
+
+  async function openCard(card) {
+    if (card.c in CARDS) return CARDS[card.c];
+    let v = null;
+    try {
+      const w = card.k && card.k[C.u.slice(0, 16)];
+      if (w) {
+        const k = await crypto.subtle.importKey("raw", await crypto.subtle.decrypt({ name: "RSA-OAEP" }, C.pk, b64(w)), "AES-GCM", false, ["decrypt"]);
+        const c = b64(card.c);
+        v = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: c.slice(0, 12) }, k, c.slice(12))));
+      }
+    } catch (e) { v = null; }
+    return (CARDS[card.c] = v);
+  }
+  async function sealLog(obj) {
+    const P = { name: "ECDH", namedCurve: "P-256" };
+    const srv = await crypto.subtle.importKey("spki", b64(ST.logkey), P, false, []);
+    const eph = await crypto.subtle.generateKey(P, true, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({ name: "ECDH", public: srv }, eph.privateKey, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(JSON.stringify(obj))));
+    const body = new Uint8Array(12 + ct.length); body.set(iv); body.set(ct, 12);
+    return toB64(await crypto.subtle.exportKey("spki", eph.publicKey)) + "." + toB64(body);
+  }
+
+  // the lead tab: opened by the page the first time, then moved to each new lead (needs pop-ups allowed for this site)
+  function follow(a) {
+    if (!C.me.agent || !FOLLOW || !a.card || a.lead !== a.card.lead || FOLLOWED === a.card.sid) return;
+    FOLLOWED = a.card.sid;
+    const url = CRM + a.card.lead;
+    try {
+      if (LEADWIN && !LEADWIN.closed) { LEADWIN.location.href = url; BLOCKED = false; return; }
+    } catch (e) {}
+    LEADWIN = window.open(url, "gems-crm-lead");
+    BLOCKED = !LEADWIN;
+  }
+  function openLeadTab(id) {   // a click: always allowed
+    LEADWIN = window.open(CRM + id, "gems-crm-lead"); BLOCKED = !LEADWIN; draw();
+  }
 
   const fmt = (iso) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
   const mins = (s) => s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s";
@@ -23,19 +75,100 @@
 
   async function load() {
     try { ST = await C.read(); ERR = null; } catch (e) { ERR = e.message; }
+    for (const a of (ST && ST.agents) || []) {
+      if (a.card) await openCard(a.card);
+      if (C.me.agent === a.email) follow(a);
+    }
+    for (const [sid, v] of Object.entries(SAVE)) {
+      if (v.state !== "saving" || !C.runOf) continue;
+      try {
+        const r = await C.runOf(v.req);
+        if (r && r.status === "completed") { v.state = r.conclusion === "success" ? "saved" : "failed"; if (v.state === "failed") v.msg = "The CRM save failed. Please log this call in the CRM."; }
+        else if (Date.now() - v.t > 15 * 60000) { v.state = "failed"; v.msg = "No answer from the save. Check the lead in the CRM."; }
+      } catch (e) {}
+    }
     for (const [k, p] of Object.entries(PEND)) {   // a command is done once the engine shows its request id, or after 90 s
       const a = ST && ST.agents && ST.agents.find((x) => x.email === k);
       if ((a && a.req === p.req) || Date.now() - p.t > 90000) delete PEND[k];
     }
+    if (typing()) { DIRTY = true; return; }   // don't rebuild the page under her cursor
     draw();
   }
-  async function send(agent, cmd, arg) {
+  const typing = () => { const x = document.activeElement; return !!(x && x.closest && x.closest(".logform") && /INPUT|TEXTAREA/.test(x.tagName)); };
+  async function send(agent, cmd, arg, data) {
     const req = reqId();
-    if (cmd !== "outcome") PEND[agent] = { req, t: Date.now(), cmd };
+    if (cmd !== "outcome" && cmd !== "log") PEND[agent] = { req, t: Date.now(), cmd };
     draw();
-    try { await C.dispatch({ agent, cmd, arg: arg || "", req, by: C.me.name.replace(/\|/g, " ").slice(0, 60) }); }
-    catch (e) { delete PEND[agent]; ERR = e.message; }
+    const inputs = { agent, cmd, arg: arg || "", req, by: C.me.name.replace(/\|/g, " ").slice(0, 60) };
+    if (data) inputs.data = data;
+    try { await C.dispatch(inputs); }
+    catch (e) { delete PEND[agent]; ERR = e.message; draw(); throw e; }
     draw();
+    return req;
+  }
+
+  async function saveLog(a, f) {
+    const sid = a.card.sid;
+    SAVE[sid] = { state: "saving", t: Date.now() };
+    draw();
+    try {
+      const data = await sealLog({ v: 1, agent: a.email, lead: a.card.lead, sid, outcome: f.outcome, intent: f.intent || "", next: f.next || "",
+        note: (f.note || "").slice(0, 4000), task: f.task ? { title: f.task, due: f.due || "" } : null, by: C.me.name });
+      SAVE[sid].req = await send(a.email, "log", `${sid}:${f.outcome}${f.intent ? ":" + f.intent : ""}`, data);
+    } catch (e) { SAVE[sid] = { state: "failed", msg: e.message }; }
+    draw();
+  }
+
+  // the lead card and the "log this call" form, for the last lead dialled
+  function leadPanel(a) {
+    const L = CARDS[a.card.c];
+    const live = a.lead === a.card.lead;
+    const sv = SAVE[a.card.sid] || (a.card.logged ? { state: "saved" } : null);
+    const head = h("div", { class: "lphead" }, h("span", { class: "lpwho" }, C.me.agent ? "" : a.name + " · "),
+      live ? h("span", { class: "lplive" }, "● On this call now") : h("span", { class: "lplast" }, "Last call · " + fmt(a.card.at)));
+    if (!L) return h("div", { class: "leadpanel" }, head, h("div", { class: "empty" }, "This login can't open the lead details. ", lead(a.card.lead)));
+    const name = L.lead_name || [L.first_name, L.last_name].filter(Boolean).join(" ") || "Parent";
+    const row = (k, v) => v ? [h("span", null, k), h("span", null, v)] : [];
+    const notes = (L.notes || []).filter((n) => n.text);
+    const info = h("div", { class: "lpcard" + (live ? " live" : "") },
+      h("h3", null, name), h("div", { class: "sub" }, "Parent · ", L.name.replace("CRM-LEAD-", ""), L.source ? " · " + L.source : ""),
+      h("div", { class: "kv" },
+        ...row("Student", L.student_name), ...row("Campus", L.territory),
+        ...row("Grade", [L.grade_applied, L.academic_year].filter(Boolean).join(" · ")), ...row("Curriculum", L.curriculum),
+        ...row("Status", L.status), ...row("Intent", L.intent),
+        ...row("Last call", [L.last_call_outcome, day(L.last_attempt_at)].filter(Boolean).join(" · ")),
+        ...row("Calls", `${L.calls_made || 0} made · ${L.calls_connected || 0} connected`),
+        ...row("Visit", [L.visit_state, L.next_visit_on ? day(L.next_visit_on) : ""].filter(Boolean).join(" · ")),
+        ...row("Next contact", day(L.next_contact_date)), ...row("Present school", L.current_school),
+        ...row("Sibling", L.sibling_in_school ? "Already at GEMS" : ""), ...row("Enquired", day(L.creation))),
+      notes.length ? h("div", { class: "lpnotes" }, notes.map((n) => h("div", null, h("b", null, `${day(n.at)}, ${n.by}: `), n.text))) : null,
+      h("div", { class: "lplinks" }, h("a", { class: "open", href: CRM + L.name, target: "gems-crm-lead", onclick: (e) => { e.preventDefault(); openLeadTab(L.name); } }, "Open lead in CRM ↗"),
+        C.me.agent ? h("label", { class: "lpfollow" }, h("input", { type: "checkbox", checked: FOLLOW, onchange: (e) => { FOLLOW = e.target.checked; try { localStorage.setItem("dialler-follow", FOLLOW ? "on" : "off"); } catch (x) {} draw(); } }),
+          " Lead tab follows each call") : null),
+      C.me.agent && FOLLOW && BLOCKED ? h("div", { class: "banner warn" }, "Chrome blocked the lead tab. Click the blocked pop-up icon at the right end of the address bar, choose \"Always allow pop-ups and redirects\" for this site, then click Open lead in CRM once.") : null);
+    // the form
+    let f = FORM[a.email];
+    if (!f || f.sid !== a.card.sid) f = FORM[a.email] = { sid: a.card.sid, outcome: a.card.answered === false ? "nopick" : "", intent: "", next: "", note: "", task: "", due: "" };
+    const set = (k, v) => { f[k] = v; };
+    const seg = (k, opts) => h("div", { class: "seg-ctl" }, opts.map(([v, l]) => h("button", { type: "button", class: f[k] === v ? "on" : "",
+      onclick: () => { f[k] = f[k] === v && k === "intent" ? "" : v; draw(); } }, l)));
+    const saving = sv && sv.state === "saving", saved = sv && sv.state === "saved";
+    let form;
+    if (saved) form = h("div", { class: "lpform done" }, h("h4", null, "Saved to the CRM ✓"),
+      h("p", { class: "note" }, "The outcome, intent, note, next contact and task are on the lead. ", lead(a.card.lead)));
+    else form = h("form", { class: "lpform logform", onsubmit: (e) => { e.preventDefault(); if (!f.outcome || saving) return; saveLog(a, f); } },
+      h("h4", null, "Log this call"), h("p", { class: "note" }, "Saves straight to the CRM. No email goes to the parent."),
+      h("label", null, "Outcome"), seg("outcome", OUT),
+      h("label", null, "Intent"), seg("intent", [["hot", "Hot"], ["warm", "Warm"], ["cold", "Cold"]]),
+      h("label", null, "Next contact date"), h("input", { type: "date", value: f.next, oninput: (e) => set("next", e.target.value) }),
+      h("label", null, "Call notes"), h("textarea", { rows: 3, maxlength: 4000, placeholder: "What did the parent say?", oninput: (e) => set("note", e.target.value) }, f.note),
+      h("label", null, "Task (optional)"), h("div", { class: "lprow" },
+        h("input", { type: "text", value: f.task, maxlength: 140, placeholder: "e.g. Send fee details", oninput: (e) => set("task", e.target.value) }),
+        h("input", { type: "date", value: f.due, oninput: (e) => set("due", e.target.value) })),
+      sv && sv.state === "failed" ? h("div", { class: "banner bad" }, sv.msg || "Couldn't save.") : null,
+      h("button", { class: "btn dark lpsave", type: "submit", disabled: !f.outcome || saving || !C.canSend || !ST.logkey },
+        saving ? "Saving to the CRM…" : f.outcome ? "Save to CRM" : "Pick an outcome to save"));
+    return h("div", { class: "leadpanel" }, head, h("div", { class: "lpgrid" }, info, form));
   }
 
   function card(a, stale) {
@@ -64,7 +197,7 @@
       h("div", { class: "arow" }, h("span", { class: "av" }, a.name[0]), h("div", null, h("div", { class: "nm" }, a.name), h("div", { class: "state dstate " + cls }, txt,
         a.lead ? h("span", null, " · ", lead(a.lead)) : null)), h("div", { style: "margin-left:auto" }, btn)),
       pick, lockNote];
-    if (a.wait && a.on) {
+    if (a.wait && a.on && !(a.card && a.card.sid === a.wait.sid && CARDS[a.card.c])) {
       const it = INTENT[a.email] || "";
       parts.push(h("div", { class: "ask" },
         h("div", null, "Parent answered on ", lead(a.wait.lead), ". How did it go?"),
@@ -95,7 +228,11 @@
     let agents = (ST && ST.agents) || C.agents.map((a) => ({ name: a.name, email: a.email, on: false, list: "dnp" }));
     if (C.me.agent) agents = agents.filter((a) => a.email === C.me.agent);
     if (!agents.length) parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, "No dialler for this login.")));
-    else parts.push(h("div", { class: "agents" }, agents.map((a) => card(a, stale))));
+    else {
+      const panels = agents.filter((a) => a.card && (a.on || a.lead)).map(leadPanel);
+      if (C.me.agent) parts.push(...panels, h("div", { class: "agents" }, agents.map((a) => card(a, stale))));
+      else parts.push(h("div", { class: "agents" }, agents.map((a) => card(a, stale))), ...panels);
+    }
     if (!ST) parts.push(h("p", { class: "note" }, "Counts appear once the lists are built (8 am daily)."));
     parts.push(h("p", { class: "note" }, "Lists refresh from the CRM every 20 minutes, 8 am to 7 pm Mon to Sat, and straight away when someone presses Start. A number is dialled at most twice a day, 3 hours apart, and rests after 6 unanswered tries in a row. Leads owned by the counsellor only; Junk, Lost and converted leads are left out."));
     EL.replaceChildren(...parts);
@@ -103,6 +240,7 @@
 
   function mount(el, ctx) {
     h = ctx.h; C = ctx; EL = el;
+    if (!mount.done) { mount.done = true; document.addEventListener("focusout", () => setTimeout(() => { if (DIRTY && !typing()) { DIRTY = false; draw(); } }, 0)); }
     draw(); load();
     clearInterval(timer);
     timer = setInterval(() => { if (!document.hidden && !EL.hidden) load(); }, 6000);
