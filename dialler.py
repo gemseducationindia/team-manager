@@ -282,13 +282,12 @@ def crm_log_call(a, cur, c):
     if DRY: log("DRY would log call", {k: v for k, v in doc.items() if k not in ("from", "to")}); return
     try: crm("POST", "/api/resource/CRM%20Call%20Log", doc)
     except Exception as e: log("CRM call log failed", cur["lead"], str(e)[:200])
-    if answered:
-        try: lead_touch(cur["lead"], True)
-        except Exception as e: log("lead status", cur["lead"], str(e)[:200])
+    try: lead_touch(cur["lead"], answered)  # every dialled lead counts as catered (Jay, 7 Dec), answered or not
+    except Exception as e: log("lead status", cur["lead"], str(e)[:200])
 
 
 def lead_touch(lead, connected):
-    """Jay, 7 Dec: a catered lead's SLA status goes Open -> Replied, and a lead whose call connected goes New -> Contacted
+    """Jay, 7 Dec: a catered (dialled, answered or not) lead's SLA status goes Open -> Replied, and a lead whose call connected goes New -> Contacted
     (only from New; later stages are never moved back). Returns what changed."""
     d = crm("GET", f"/api/resource/CRM%20Lead/{urllib.parse.quote(lead)}")["data"]
     upd = {}
