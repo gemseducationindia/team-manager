@@ -3,6 +3,7 @@
     python dialler.py lists            # read only: today's lists per counsellor (DNP / never connected), with counts
     python dialler.py run              # the engine (Actions: .github/workflows/dialler.yml). DRY=1 = no calls, no CRM writes
     python dialler.py kick             # start the engine run if none is running (Actions: dialler-cmd.yml)
+    python dialler.py save             # write a call logged on the page to the CRM (Actions: dialler-cmd.yml, cmd "log")
 
 How it works
 - Lists, built from live CRM for leads OWNED by the counsellor (lead_owner), open (not Junk/Lost, not converted):
@@ -23,11 +24,18 @@ How it works
 - Every call where the parent was dialled is written to the CRM as a CRM Call Log linked to the lead (not answered: outcome
   "Did not pick up"). After a call the parent answered, the dialler waits up to outcome_wait_secs for her outcome from the page.
 - Status (no names or phone numbers, lead ids only) is force-pushed to the dialler-status branch (status.json) for the page.
+- Lead card: when a number is dialled, the lead's details (parent, student, campus, grade, curriculum, last note...) are read
+  from the CRM and put in status.json ENCRYPTED: one AES key, wrapped with the RSA public key of each login allowed to see it
+  (the counsellor's own login, managers, admins; logins.json of the dashboard). Nothing readable about a parent is public.
+- Log the call: the page encrypts the form (outcome, intent, next contact, notes, task) to the dialler's log key (ECDH P-256,
+  derived from CRM_TOKEN, public half in status.json "logkey") and starts dialler-cmd.yml with cmd "log". That job
+  (dialler.py save) decrypts it and writes the CRM: call log outcome + intent (the CRM copies intent to the lead), a note on
+  the lead (linked to the call log), next contact date on the lead, and a task assigned to the counsellor. No emails to parents.
 
 Needs CRM_TOKEN (or FRAPPE_API_KEY + FRAPPE_API_SECRET), EXOTEL_API_KEY + EXOTEL_API_TOKEN, and for run/kick GITHUB_TOKEN +
 GITHUB_REPOSITORY (set by Actions).
 """
-import base64, json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import base64, hashlib, html, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -222,6 +230,129 @@ def crm_outcome(sid, outcome, intent):
     crm("PUT", f"/api/resource/CRM%20Call%20Log/{sid}", body)
 
 
+# ---------------------------------------------------------------- lead card (encrypted) and the log key
+LOGINS_URL = "https://raw.githubusercontent.com/gemseducationindia/gems-team-productivity/main/logins.json"
+CARD_FIELDS = ["name", "lead_name", "first_name", "last_name", "student_name", "territory", "grade_applied", "academic_year", "curriculum",
+               "status", "intent", "last_call_outcome", "last_attempt_at", "calls_made", "calls_connected", "visit_state", "next_visit_on",
+               "next_contact_date", "source", "utm_campaign", "current_school", "sibling_in_school", "creation"]
+b64e = lambda b: base64.b64encode(b).decode()
+person_of = lambda email: hashlib.sha256(("gems-productivity:person:" + email.split("@")[0].strip().lower()).encode()).hexdigest()[:16]
+
+
+def recipients():
+    """{agent email: {login id (16 hex): public key b64}}: her own counsellor login(s) + every manager and admin login."""
+    L = json.loads(urllib.request.urlopen(LOGINS_URL + "?t=" + str(int(time.time())), timeout=30).read())
+    out = {}
+    for a in AGENTS:
+        p = person_of(a["email"])
+        out[a["email"]] = {u[:16]: e["pub"] for u, e in L.items() if e.get("pub") and (e.get("admin") or e.get("manager") or (e.get("campuses") == "counsellor" and e.get("person") == p))}
+    return out
+
+
+def seal(obj, keys):
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    k, iv = secrets.token_bytes(32), secrets.token_bytes(12)
+    oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+    wrapped = {u: b64e(serialization.load_der_public_key(base64.b64decode(pub)).encrypt(k, oaep)) for u, pub in keys.items()}
+    return {"k": wrapped, "c": b64e(iv + AESGCM(k).encrypt(iv, json.dumps(obj, default=str).encode(), None))}
+
+
+def strip_html(s):
+    s = re.sub(r"<(br|/p|/div|/li)[^>]*>", "\n", s or "", flags=re.I)
+    return re.sub(r"\n{3,}", "\n\n", html.unescape(re.sub(r"<[^>]+>", "", s))).strip()
+
+
+def lead_card(lead):
+    d = crm("GET", f"/api/resource/CRM%20Lead/{urllib.parse.quote(lead)}")["data"]
+    card = {k: d.get(k) for k in CARD_FIELDS}
+    try:
+        q = urllib.parse.urlencode({"fields": json.dumps(["title", "content", "owner", "creation"]), "order_by": "creation desc", "limit_page_length": 2,
+                                    "filters": json.dumps([["reference_doctype", "=", "CRM Lead"], ["reference_docname", "=", lead]])})
+        card["notes"] = [{"at": n["creation"][:16], "by": n["owner"].split("@")[0].split(".")[0].title(), "text": strip_html(n["content"] or n["title"])[:500]}
+                         for n in crm("GET", "/api/resource/FCRM%20Note?" + q)["data"]]
+    except Exception as e: log("notes", str(e)[:120])
+    return card
+
+
+def log_key():
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    seed = HKDF(hashes.SHA256(), 48, b"gems-dialler", b"call-log-key").derive(crm_tok.encode())
+    n = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551   # P-256 group order
+    return ec.derive_private_key(int.from_bytes(seed, "big") % (n - 1) + 1, ec.SECP256R1())
+
+
+def log_pub():
+    from cryptography.hazmat.primitives import serialization
+    return b64e(log_key().public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo))
+
+
+def open_log(data):
+    """data = b64(ephemeral P-256 SPKI) "." b64(iv 12 + AES-GCM): AES key = ECDH shared secret (WebCrypto deriveKey ECDH -> AES-GCM 256)."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    epk, _, body = data.strip().partition(".")
+    shared = log_key().exchange(ec.ECDH(), serialization.load_der_public_key(base64.b64decode(epk)))
+    raw = base64.b64decode(body)
+    return json.loads(AESGCM(shared).decrypt(raw[:12], raw[12:], None))
+
+
+# ---------------------------------------------------------------- save a call logged on the page (dialler-cmd.yml, cmd "log")
+def save():
+    inp_agent = os.environ.get("DIALLER_AGENT", "")
+    f = open_log(os.environ.get("DIALLER_DATA", ""))
+    a = next((x for x in AGENTS if x["email"] == f.get("agent")), None)
+    if not a or f.get("agent") != inp_agent: sys.exit("agent mismatch")
+    lead, sid = f.get("lead") or "", f.get("sid") or ""
+    if not re.fullmatch(r"CRM-LEAD-\d{4}-\d+", lead): sys.exit("bad lead id")
+    outcome = OUTCOMES.get(f.get("outcome")); intent = INTENTS.get(f.get("intent"))
+    nxt = f.get("next") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", f.get("next") or "") else None
+    note = (f.get("note") or "").strip()[:4000]
+    task = f.get("task") or {}
+    by = re.sub(r"[^\w .'-]", "", f.get("by") or a["name"])[:60]
+    done = []
+    d = crm("GET", f"/api/resource/CRM%20Lead/{lead}")["data"]
+    note_name = None
+    if note:
+        body = "<p>" + "<br>".join(html.escape(x) for x in note.splitlines()) + "</p>"
+        if DRY: log("DRY would add note"); note_name = "dry-note"
+        else: note_name = crm("POST", "/api/resource/FCRM%20Note", {"title": f"Call note by {by} (auto dialler)", "content": body,
+                                                                     "reference_doctype": "CRM Lead", "reference_docname": lead})["data"]["name"]
+        done.append("note")
+    # the call log: the engine writes it when the call ends, so wait for it if the form was saved during the call
+    have = False
+    if sid and not sid.startswith("dry-"):
+        for i in range(40):
+            try: crm("GET", f"/api/resource/CRM%20Call%20Log/{sid}"); have = True; break
+            except RuntimeError as e:
+                if "404" not in str(e): raise
+            time.sleep(15)
+    lead_upd = {}
+    if have:
+        body = {k: v for k, v in (("call_outcome", outcome), ("intent", intent), ("note", note_name)) if v}
+        if body and not DRY: crm("PUT", f"/api/resource/CRM%20Call%20Log/{sid}", body)
+        done.append("call log")
+    if intent: lead_upd["intent"] = intent   # the CRM copies a call's intent to the lead, but not always (older calls): set it too
+    if nxt: lead_upd["next_contact_date"] = nxt
+    if lead_upd:
+        if DRY: log("DRY would update lead", lead_upd)
+        else: crm("PUT", f"/api/resource/CRM%20Lead/{lead}", lead_upd)
+        done.append("lead")
+    if (task.get("title") or "").strip():
+        due = task.get("due") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", task.get("due") or "") else None
+        t = {"title": task["title"].strip()[:140], "description": f"Added by {by} from the auto dialler", "status": "Todo", "priority": "Medium",
+             "reference_doctype": "CRM Lead", "reference_docname": lead, "assigned_to": a["email"]}
+        if due: t["due_date"] = due + " 10:00:00"
+        if DRY: log("DRY would add task", {k: v for k, v in t.items() if k != "title"})
+        else: crm("POST", "/api/resource/CRM%20Task", t)
+        done.append("task")
+    print("saved:", lead, ", ".join(done) or "nothing to save", "" if have or not sid else "(call log not found, outcome not set)")
+
+
 # ---------------------------------------------------------------- commands (run names of dialler-cmd.yml)
 def read_commands(pages=1):
     out = []
@@ -273,6 +404,8 @@ class Agent:
         self.missed = 0; self.state = "off"; self.last_req = ""
         self.today = {"date": now().date().isoformat(), "dialled": 0, "answered": 0, "talk": 0, "missed": 0}
         self.recent = []            # last few calls for the page: {at, lead, result, talk, outcome}
+        self.card = None            # encrypted lead card of the last dialled lead {lead, sid, at, k, c}
+        self.logged = set()         # call sids already logged from the page
 
     def count(self, k, n=1):
         if self.today["date"] != now().date().isoformat(): self.today = {"date": now().date().isoformat(), "dialled": 0, "answered": 0, "talk": 0, "missed": 0}
@@ -292,6 +425,9 @@ def run():
     rebuild = [False]               # a Start asks for a fresh list straight away
     cmd_at = 0
     errors = []
+    keys, keys_at = {}, 0
+    try: logkey = log_pub()
+    except Exception as e: logkey = None; log("log key", e)
 
     def apply(c):
         ag = A.get(c["agent"])
@@ -310,6 +446,14 @@ def run():
                 for r in ag.recent:
                     if r.get("sid") == sid: r["outcome"] = OUTCOMES[oc]
             if ag.wait and ag.wait["sid"] == sid: ag.wait = None
+        elif c["cmd"] == "log":     # saved from the page; the "log" job writes the CRM, the engine only moves on
+            sid, _, rest = c["arg"].partition(":")
+            oc = rest.partition(":")[0]
+            ag.logged.add(sid)
+            for r in ag.recent:
+                if r.get("sid") == sid and oc in OUTCOMES: r["outcome"] = OUTCOMES[oc]
+            if ag.wait and ag.wait["sid"] == sid: ag.wait = None
+            if ag.card and ag.card.get("sid") == sid: ag.card["logged"] = True
         ag.last_req = c["req"]
 
     # who is on: the latest start/stop per counsellor
@@ -337,6 +481,9 @@ def run():
             rebuild[0] = False
             try: lists = build_lists(engine_calls); lists_at = time.time()
             except Exception as e: log("lists", e); errors.insert(0, f"{t:%H:%M} lists: {str(e)[:150]}")
+            if time.time() - keys_at > 20 * 60:
+                try: keys = recipients(); keys_at = time.time()
+                except Exception as e: log("logins", str(e)[:120])
         recent = []
         if anyone and in_window(t):
             try: recent = exo_recent()
@@ -362,11 +509,13 @@ def run():
                         engine_calls.setdefault(n, []).append((t, talk > 0))
                         crm_log_call(a, ag.cur, c)
                         res = "answered" if talk > 0 else "no_answer"
+                        if talk > 0 and ag.cur["sid"] not in ag.logged:
+                            ag.wait = {"sid": ag.cur["sid"], "lead": ag.cur["lead"], "until": (t + timedelta(seconds=D["outcome_wait_secs"])).isoformat(timespec="seconds")}
                         if talk > 0:
                             ag.count("answered"); ag.count("talk", talk)
-                            ag.wait = {"sid": ag.cur["sid"], "lead": ag.cur["lead"], "until": (t + timedelta(seconds=D["outcome_wait_secs"])).isoformat(timespec="seconds")}
                         ag.recent.insert(0, {"at": t.isoformat(timespec="seconds"), "lead": ag.cur["lead"], "sid": ag.cur["sid"], "result": res, "talk": talk,
                                              "outcome": None if talk > 0 else "Did not pick up"})
+                        if talk == 0 and ag.card and ag.card.get("sid") == ag.cur["sid"]: ag.card["answered"] = False
                     del ag.recent[12:]
                     for e in (lists or {}).get(a["email"], {}).get(ag.list, []):
                         if e["phone"] == ag.cur["phone"]: e["state"], e["last"] = number_state([], engine_calls.get(n, []))[0], t.isoformat()
@@ -394,16 +543,20 @@ def run():
                 ag.cur = {"sid": sid, "lead": nxt["lead"], "phone": nxt["phone"], "started": t.isoformat(timespec="seconds")}
                 nxt["state"] = "calling"; dialling.add(last10(nxt["phone"])); ag.state = "calling"
                 log(a["name"], "dialling", nxt["lead"])
+                ag.card = None
+                if keys.get(a["email"]):
+                    try: ag.card = dict(seal(lead_card(nxt["lead"]), keys[a["email"]]), lead=nxt["lead"], sid=sid, at=t.isoformat(timespec="seconds"))
+                    except Exception as e: log("card", str(e)[:150])
             except Exception as e:
                 nxt["state"] = "failed"; errors.insert(0, f"{t:%H:%M} dial for {a['name']}: {str(e)[:150]}"); log("dial failed", e)
         # publish
         st = {"updated": t.isoformat(timespec="seconds"), "run": me, "window": f"{D['start']}-{D['end']}", "in_window": in_window(t), "dry": DRY,
-              "errors": errors[:8], "agents": []}
+              "errors": errors[:8], "logkey": logkey, "agents": []}
         for ag in A.values():
             L = (lists or {}).get(ag.a["email"], {})
             q = L.get(ag.list, [])
             st["agents"].append({"name": ag.a["name"], "email": ag.a["email"], "on": ag.on, "list": ag.list, "state": ag.state, "since": ag.since, "by": ag.by,
-                                 "req": ag.last_req, "lead": ag.cur["lead"] if ag.cur else None, "wait": ag.wait, "today": ag.today, "recent": ag.recent[:8],
+                                 "req": ag.last_req, "lead": ag.cur["lead"] if ag.cur else None, "sid": ag.cur["sid"] if ag.cur else None, "card": ag.card, "wait": ag.wait, "today": ag.today, "recent": ag.recent[:8],
                                  "counts": L.get("counts", {}), "next": [e["lead"] for e in q if e["state"] == "ready"][:5]})
         body = json.dumps({k: v for k, v in st.items() if k != "updated"}, sort_keys=True, default=str)
         if body != pushed or time.time() - last_push > 60:
@@ -449,4 +602,5 @@ if __name__ == "__main__":
     if cmd == "lists": show_lists()
     elif cmd == "run": run()
     elif cmd == "kick": kick()
+    elif cmd == "save": save()
     else: sys.exit(__doc__)

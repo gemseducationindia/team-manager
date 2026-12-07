@@ -56,3 +56,18 @@ counsellor** login (made on the hub) sees only her own dialler, with Start / Pau
   the engine reads it within about 8 seconds. The engine's status (lead ids and counts only, no names or numbers) is on the
   `dialler-status` branch.
 - Every switch starts off. Read-only check of today's lists: `python dialler.py lists`. Test without calls: `DRY=1 python dialler.py run`.
+
+### Lead card, call logging and the lead tab
+
+- **Lead card**: when a number is dialled, the engine reads the lead from the CRM (parent, student, campus, grade, curriculum,
+  status, intent, last call, calls, visit, next contact, present school, last two notes) and puts it in status.json encrypted:
+  one AES key wrapped with the public key of each login allowed to see it (her own counsellor login, managers, admins). The page
+  opens it with the signed-in login's key. Nothing readable about a parent is published.
+- **Log this call**: outcome, Hot/Warm/Cold, next contact date, notes and an optional task. The page encrypts the form to the
+  dialler's log key (ECDH P-256 derived from CRM_TOKEN, public half in status.json `logkey`) and starts dialler-cmd.yml with
+  cmd `log`; its save job (`dialler.py save`) writes the call log outcome + intent, the note (linked to the call log), the lead's
+  intent + next contact date, and a CRM Task assigned to the counsellor. A form saved during the call waits for the call log.
+  The engine moves on to the next number as soon as the call is logged. No emails go to parents.
+- **Lead tab** (counsellor logins): the page opens the dialled lead in a second tab by itself and moves that tab to each new
+  lead. Chrome needs pop-ups allowed for gemseducationindia.github.io once; the page says how if it is blocked. Untick "Lead tab
+  follows each call" to stop it.
