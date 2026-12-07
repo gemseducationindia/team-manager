@@ -1,0 +1,32 @@
+# User Insights refresh (refresh_insights.sh): builds the tab from the live CRM + the call audit, encrypts it per login and
+# force-pushes the team-insights branch. Started by the CRM timer "GEMS start insights refresh (hourly :10)", Mon-Sat
+# 9:10 am-9:10 pm IST (GitHub's own schedule runs late or skips), or by hand. Needs secrets CRM_TOKEN and AUDIT_READ_TOKEN
+# (fine-grained token with Contents read on the private gemseducationindia/gems-call-audit-data).
+name: Insights refresh
+run-name: "Insights refresh"
+on:
+  workflow_dispatch:
+permissions: {contents: write}
+concurrency: {group: insights-refresh, cancel-in-progress: false}
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          repository: gemseducationindia/gems-call-audit-data
+          token: ${{ secrets.AUDIT_READ_TOKEN }}
+          path: _audit
+          fetch-depth: 1
+          persist-credentials: false
+      - run: pip install -q cryptography
+      - name: Build and publish
+        env:
+          CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global url."https://x-access-token:${GH_TOKEN}@github.com/gemseducationindia/team-manager".insteadOf "https://github.com/gemseducationindia/team-manager"
+          AUDIT_DIR="$GITHUB_WORKSPACE/_audit" bash refresh_insights.sh
