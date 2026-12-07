@@ -68,6 +68,6 @@ counsellor** login (made on the hub) sees only her own dialler, with Start / Pau
   cmd `log`; its save job (`dialler.py save`) writes the call log outcome + intent, the note (linked to the call log), the lead's
   intent + next contact date, and a CRM Task assigned to the counsellor. A form saved during the call waits for the call log.
   The engine moves on to the next number as soon as the call is logged. No emails go to parents.
-- **Lead tab** (counsellor logins): the page opens the dialled lead in a second tab by itself and moves that tab to each new
-  lead. Chrome needs pop-ups allowed for gemseducationindia.github.io once; the page says how if it is blocked. Untick "Lead tab
-  follows each call" to stop it.
+- **Lead tabs** (counsellor logins): each new lead dialled opens in a new CRM tab by itself; earlier lead tabs stay open so she
+  can finish them. Chrome needs pop-ups allowed for gemseducationindia.github.io once; the page says how if it is blocked.
+  Untick "Open each new lead in a new tab" to stop it.

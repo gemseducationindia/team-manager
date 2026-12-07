@@ -4,7 +4,7 @@
 // Lead card: the engine puts the dialled lead's details in status.json encrypted for the logins that may see them; the page
 // opens it with the signed-in login's private key. "Save to CRM" encrypts the form to the dialler's log key and starts a
 // "log" command run, which writes the call log outcome, intent, note, next contact and task to the CRM.
-// Lead tab (counsellor logins): the CRM lead opens in a second tab by itself and that tab moves to each new lead dialled.
+// Lead tabs (counsellor logins): each new lead dialled opens in a new CRM tab by itself; earlier tabs stay open.
 (() => {
   "use strict";
   const CRM = "https://gemseducation.m.frappe.cloud/crm/leads/";
@@ -22,7 +22,7 @@
   const CARDS = {};          // card.c -> opened lead card (or null if this login has no key for it)
   const FORM = {};           // agent email -> {sid, outcome, intent, next, note, task, due}
   const SAVE = {};           // call sid -> {state: saving|saved|failed, req, t, msg}
-  let FOLLOW = true, LEADWIN = null, FOLLOWED = null, BLOCKED = false, DIRTY = false;
+  let FOLLOW = true, FOLLOWED = null, BLOCKED = false, DIRTY = false;
   try { FOLLOW = localStorage.getItem("dialler-follow") !== "off"; } catch (e) {}
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const toB64 = (u) => { let s = ""; for (const x of new Uint8Array(u)) s += String.fromCharCode(x); return btoa(s); };
@@ -53,19 +53,18 @@
     return toB64(await crypto.subtle.exportKey("spki", eph.publicKey)) + "." + toB64(body);
   }
 
-  // the lead tab: opened by the page the first time, then moved to each new lead (needs pop-ups allowed for this site)
+  // lead tabs: each new lead dialled opens in a NEW tab, so earlier leads stay open while she finishes them
+  // (needs pop-ups allowed for this site)
   function follow(a) {
     if (!C.me.agent || !FOLLOW || !a.card || a.lead !== a.card.lead || FOLLOWED === a.card.sid) return;
+    const first = FOLLOWED === null;
     FOLLOWED = a.card.sid;
-    const url = CRM + a.card.lead;
-    try {
-      if (LEADWIN && !LEADWIN.closed) { LEADWIN.location.href = url; BLOCKED = false; return; }
-    } catch (e) {}
-    LEADWIN = window.open(url, "gems-crm-lead");
-    BLOCKED = !LEADWIN;
+    if (first && Date.now() - new Date(a.card.at) > 120000) return;   // page opened long into a call: don't pop an old lead
+    const w = window.open(CRM + a.card.lead, "_blank");
+    BLOCKED = !w;
   }
   function openLeadTab(id) {   // a click: always allowed
-    LEADWIN = window.open(CRM + id, "gems-crm-lead"); BLOCKED = !LEADWIN; draw();
+    BLOCKED = !window.open(CRM + id, "_blank"); draw();
   }
 
   const fmt = (iso) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
@@ -142,9 +141,9 @@
         ...row("Next contact", day(L.next_contact_date)), ...row("Present school", L.current_school),
         ...row("Sibling", L.sibling_in_school ? "Already at GEMS" : ""), ...row("Enquired", day(L.creation))),
       notes.length ? h("div", { class: "lpnotes" }, notes.map((n) => h("div", null, h("b", null, `${day(n.at)}, ${n.by}: `), n.text))) : null,
-      h("div", { class: "lplinks" }, h("a", { class: "open", href: CRM + L.name, target: "gems-crm-lead", onclick: (e) => { e.preventDefault(); openLeadTab(L.name); } }, "Open lead in CRM ↗"),
+      h("div", { class: "lplinks" }, h("a", { class: "open", href: CRM + L.name, target: "_blank", onclick: (e) => { e.preventDefault(); openLeadTab(L.name); } }, "Open lead in CRM ↗"),
         C.me.agent ? h("label", { class: "lpfollow" }, h("input", { type: "checkbox", checked: FOLLOW, onchange: (e) => { FOLLOW = e.target.checked; try { localStorage.setItem("dialler-follow", FOLLOW ? "on" : "off"); } catch (x) {} draw(); } }),
-          " Lead tab follows each call") : null),
+          " Open each new lead in a new tab") : null),
       C.me.agent && FOLLOW && BLOCKED ? h("div", { class: "banner warn" }, "Chrome blocked the lead tab. Click the blocked pop-up icon at the right end of the address bar, choose \"Always allow pop-ups and redirects\" for this site, then click Open lead in CRM once.") : null);
     // the form
     let f = FORM[a.email];
