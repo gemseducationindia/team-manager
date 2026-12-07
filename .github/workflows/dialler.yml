@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
+      - run: pip install -q cryptography
       - name: Dial
         env:
           CRM_TOKEN: ${{ secrets.CRM_TOKEN }}

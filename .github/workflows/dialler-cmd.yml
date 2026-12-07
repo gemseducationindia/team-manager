@@ -1,4 +1,5 @@
-# Auto dialler command from the Central Team Manager page: start (with the list), stop, or the outcome of a call.
+# Auto dialler command from the Central Team Manager page: start (with the list), stop, the outcome of a call, or a call logged
+# on the page (log: the form arrives encrypted in "data" and the save job writes it to the CRM).
 # The command travels in the run name, which the running engine (dialler.yml) reads within seconds; this job only makes
 # sure an engine is running after a Start.
 name: Auto dialler command
@@ -7,10 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       agent: {description: "counsellor email", required: true}
-      cmd: {description: "start, stop or outcome", required: true, type: choice, options: [start, stop, outcome]}
-      arg: {description: "start: dnp or never; outcome: <call sid>:<spoke|callback|followup|nopick|wrong>[:hot|warm|cold]", required: false, default: ""}
+      cmd: {description: "start, stop or outcome", required: true, type: choice, options: [start, stop, outcome, log]}
+      arg: {description: "start: dnp or never; outcome/log: <call sid>:<spoke|callback|followup|nopick|wrong>[:hot|warm|cold]", required: false, default: ""}
       req: {description: "request id from the page", required: false, default: ""}
       by: {description: "who pressed it", required: false, default: ""}
+      data: {description: "log: the form, encrypted to the dialler's log key", required: false, default: ""}
 permissions: {actions: write}
 jobs:
   kick:
@@ -25,3 +27,16 @@ jobs:
           DIALLER_CMD: ${{ inputs.cmd }}
         run: python dialler.py kick
 
+  save:
+    if: inputs.cmd == 'log'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q cryptography
+      - name: Write the call to the CRM
+        env:
+          CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          DIALLER_AGENT: ${{ inputs.agent }}
+          DIALLER_DATA: ${{ inputs.data }}
+        run: python -u dialler.py save
