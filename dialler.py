@@ -7,8 +7,8 @@
 
 How it works
 - Lists, built from live CRM for leads OWNED by the counsellor (lead_owner), open (not Junk/Lost, not converted):
-    dnp    = last call not answered (lead last_call_outcome "Did not pick up")
-    never  = never connected (calls_connected 0 and no connected outcome)
+    dnp    = on Exotel, the last outgoing call to the number was not answered and no incoming call came from it since (Jay, 7 Dec)
+    never  = on Exotel, no answered outgoing call and no incoming call at all, and the CRM shows no connected call either
   One entry per phone number (siblings and duplicates share a number: dialled once). Order: enquiries from the last
   new_lead_days first (newest first), then the number dialled longest ago (never dialled first).
 - Limits per number (team.json "dialler"): at most max_per_day dials a day, at least min_gap_hours apart, and after
@@ -128,6 +128,62 @@ def number_state(hist, extra=()):
     return "ready", last
 
 
+# ---------------------------------------------------------------- Exotel call history (who really spoke to whom)
+EXO_SINCE = "2026-10-01"          # first calls on this Exotel account
+_EXO = {"calls": {}, "until": None}
+
+
+def exo_day(day, start="00:00:00"):
+    out, u = [], "/v1/Accounts/gemsedu2m/Calls.json?" + urllib.parse.urlencode(
+        {"DateCreated": f"gte:{day} {start};lte:{day} 23:59:59", "PageSize": 100})
+    while u:
+        j = http("GET", "https://api.in.exotel.com" + u, auth=exo_auth)
+        out += j.get("Calls") or []
+        u = (j.get("Metadata") or {}).get("NextPageUri") if j.get("Calls") else None
+    return out
+
+
+def exo_history():
+    """{last 10 digits: [(time, "out"|"in", answered)]} from every Exotel call since EXO_SINCE. The first call pulls it all (by day,
+    in parallel); later calls fetch only the last two hours again. Outgoing (outbound-api: the counsellor's phone first, then the
+    parent) counts as answered when Exotel marks it completed, which it does only when the parent's leg completed. Incoming =
+    any call from the parent's number (answered or not). outbound-dial rows are the counsellor's leg of an incoming call: skipped."""
+    from concurrent.futures import ThreadPoolExecutor
+    t = now()
+    if _EXO["until"] is None:
+        d0 = datetime.strptime(EXO_SINCE, "%Y-%m-%d").date()
+        days = [(d0 + timedelta(days=i)).isoformat() for i in range((t.date() - d0).days + 1)]
+        with ThreadPoolExecutor(6) as ex:
+            for calls in ex.map(exo_day, days):
+                for c in calls: _EXO["calls"][c["Sid"]] = c
+    else:
+        f = _EXO["until"] - timedelta(hours=2)
+        for day in sorted({f.date().isoformat(), t.date().isoformat()}):
+            for c in exo_day(day, f.strftime("%H:%M:%S") if day == f.date().isoformat() else "00:00:00"): _EXO["calls"][c["Sid"]] = c
+    _EXO["until"] = t
+    by = {}
+    for c in _EXO["calls"].values():
+        if c.get("Direction") == "outbound-api": n, way, ok = last10(c.get("To")), "out", c.get("Status") == "completed"
+        elif c.get("Direction") == "inbound": n, way, ok = last10(c.get("From")), "in", c.get("Status") == "completed"
+        else: continue
+        when = ist(c.get("StartTime") or c.get("DateCreated"))
+        if n and when: by.setdefault(n, []).append((when, way, ok))
+    for v in by.values(): v.sort(key=lambda x: x[0])
+    return by
+
+
+def exo_dnp(h):
+    """Jay's rule (7 Dec): the last outgoing call was not answered, and no incoming call from the number since."""
+    outs = [x for x in h if x[1] == "out"]
+    if not outs or outs[-1][2]: return False
+    return not any(x[1] == "in" and x[0] >= outs[-1][0] for x in h)
+
+
+def exo_never(h):
+    """Never connected (7 Dec): no answered outgoing call and no incoming call at all on Exotel."""
+    return not any((x[1] == "out" and x[2]) or x[1] == "in" for x in h)
+
+
 def build_lists(engine_calls=None):
     """{email: {"dnp": [entry...], "never": [...], "counts": {...}}}; entry = {lead, phone, state, last}"""
     engine_calls = engine_calls or {}
@@ -135,14 +191,17 @@ def build_lists(engine_calls=None):
     leads = crm_list("CRM Lead", ["name", "lead_owner", "mobile_no", "phone", "creation", "last_call_outcome", "calls_connected", "status"],
                      [["lead_owner", "in", emails], ["converted", "=", 0], ["status", "not in", ["Junk", "Lost"]]])
     hist = calls_by_number()
+    exo = exo_history()
     cutoff = now() - timedelta(days=D["new_lead_days"])
     out = {}
     for a in AGENTS:
         mine = [l for l in leads if l["lead_owner"] == a["email"]]
         res = {"counts": {}}
         for kind in LISTS:
-            if kind == "dnp": pick = [l for l in mine if l["last_call_outcome"] == "Did not pick up"]
-            else: pick = [l for l in mine if not (l["calls_connected"] or 0) and l["last_call_outcome"] not in CONNECTED]
+            num = lambda l: last10(l["mobile_no"]) or last10(l["phone"])
+            # Exotel's own call history decides (Jay, 7 Dec); the CRM's counts can miss calls made outside the CRM
+            if kind == "dnp": pick = [l for l in mine if exo_dnp(exo.get(num(l), []))]
+            else: pick = [l for l in mine if exo_never(exo.get(num(l), [])) and not (l["calls_connected"] or 0) and l["last_call_outcome"] not in CONNECTED]
             seen, entries = set(), []
             for l in sorted(pick, key=lambda l: l["creation"], reverse=True):   # newest lead keeps a shared number
                 n = last10(l["mobile_no"]) or last10(l["phone"])
