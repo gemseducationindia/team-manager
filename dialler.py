@@ -146,8 +146,8 @@ def exo_day(day, start="00:00:00"):
 def exo_history():
     """{last 10 digits: [(time, "out"|"in", answered)]} from every Exotel call since EXO_SINCE. The first call pulls it all (by day,
     in parallel); later calls fetch only the last two hours again. Outgoing (outbound-api: the counsellor's phone first, then the
-    parent) counts as answered when Exotel marks it completed, which it does only when the parent's leg completed. Incoming =
-    any call from the parent's number (answered or not). outbound-dial rows are the counsellor's leg of an incoming call: skipped."""
+    parent) counts as answered when Exotel marks it completed, which it does only when the parent's leg completed; outbound-dial
+    (dialled straight from a counsellor's phone) the same. Incoming = any call from the parent's number (answered or not)."""
     from concurrent.futures import ThreadPoolExecutor
     t = now()
     if _EXO["until"] is None:
@@ -163,7 +163,7 @@ def exo_history():
     _EXO["until"] = t
     by = {}
     for c in _EXO["calls"].values():
-        if c.get("Direction") == "outbound-api": n, way, ok = last10(c.get("To")), "out", c.get("Status") == "completed"
+        if c.get("Direction") in ("outbound-api", "outbound-dial"): n, way, ok = last10(c.get("To")), "out", c.get("Status") == "completed"
         elif c.get("Direction") == "inbound": n, way, ok = last10(c.get("From")), "in", c.get("Status") == "completed"
         else: continue
         when = ist(c.get("StartTime") or c.get("DateCreated"))
