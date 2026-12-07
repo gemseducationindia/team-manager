@@ -31,6 +31,8 @@ How it works
   derived from CRM_TOKEN, public half in status.json "logkey") and starts dialler-cmd.yml with cmd "log". That job
   (dialler.py save) decrypts it and writes the CRM: call log outcome + intent (the CRM copies intent to the lead), a note on
   the lead (linked to the call log), next contact date on the lead, and a task assigned to the counsellor. No emails to parents.
+- Lead status (Jay, 7 Dec): when the parent answers a dialler call, or a call is logged on the page, the lead's SLA status goes
+  Open -> Replied, and if the call connected a New lead becomes Contacted (only from New).
 
 Needs CRM_TOKEN (or FRAPPE_API_KEY + FRAPPE_API_SECRET), EXOTEL_API_KEY + EXOTEL_API_TOKEN, and for run/kick GITHUB_TOKEN +
 GITHUB_REPOSITORY (set by Actions).
@@ -280,6 +282,20 @@ def crm_log_call(a, cur, c):
     if DRY: log("DRY would log call", {k: v for k, v in doc.items() if k not in ("from", "to")}); return
     try: crm("POST", "/api/resource/CRM%20Call%20Log", doc)
     except Exception as e: log("CRM call log failed", cur["lead"], str(e)[:200])
+    if answered:
+        try: lead_touch(cur["lead"], True)
+        except Exception as e: log("lead status", cur["lead"], str(e)[:200])
+
+
+def lead_touch(lead, connected):
+    """Jay, 7 Dec: a catered lead's SLA status goes Open -> Replied, and a lead whose call connected goes New -> Contacted
+    (only from New; later stages are never moved back). Returns what changed."""
+    d = crm("GET", f"/api/resource/CRM%20Lead/{urllib.parse.quote(lead)}")["data"]
+    upd = {}
+    if d.get("communication_status") == "Open": upd["communication_status"] = "Replied"
+    if connected and d.get("status") == "New": upd["status"] = "Contacted"
+    if upd and not DRY: crm("PUT", f"/api/resource/CRM%20Lead/{urllib.parse.quote(lead)}", upd)
+    return upd
 
 
 def crm_outcome(sid, outcome, intent):
@@ -401,6 +417,8 @@ def save():
         if DRY: log("DRY would update lead", lead_upd)
         else: crm("PUT", f"/api/resource/CRM%20Lead/{lead}", lead_upd)
         done.append("lead")
+    moved = lead_touch(lead, outcome in CONNECTED)
+    if moved: done.append("lead " + ", ".join(f"{k}={v}" for k, v in moved.items()))
     if (task.get("title") or "").strip():
         due = task.get("due") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", task.get("due") or "") else None
         t = {"title": task["title"].strip()[:140], "description": f"Added by {by} from the auto dialler", "status": "Todo", "priority": "Medium",
