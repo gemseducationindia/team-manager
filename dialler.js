@@ -4,7 +4,9 @@
 // Lead card: the engine puts the dialled lead's details in status.json encrypted for the logins that may see them; the page
 // opens it with the signed-in login's private key. "Save to CRM" encrypts the form to the dialler's log key and starts a
 // "log" command run, which writes the call log outcome, intent, note, next contact and task to the CRM.
-// Lead tabs (counsellor logins): each new lead dialled opens in a new CRM tab by itself; earlier tabs stay open.
+// Lead tab (counsellor logins, Arya/Jay 9 Dec): ONE CRM tab, opened by her click, then re-pointed to each new lead in the
+// background, so the page never jumps to the CRM. Browsers never let a script open a tab behind the current one, so the page
+// does not open tabs by itself. Ctrl/Cmd-click (or middle-click) on "Open lead in CRM" opens a new background tab the normal way.
 (() => {
   "use strict";
   const CRM = "https://gemseducation.m.frappe.cloud/crm/leads/";
@@ -35,7 +37,7 @@
   const CARDS = {};          // card.c -> opened lead card (or null if this login has no key for it)
   const FORM = {};           // agent email -> {sid, outcome, intent, next, note, task, due}
   const SAVE = {};           // call sid -> {state: saving|saved|failed, req, t, msg}
-  let FOLLOW = true, FOLLOWED = null, BLOCKED = false, DIRTY = false;
+  let FOLLOW = true, FOLLOWED = null, BLOCKED = false, DIRTY = false, LEADWIN = null;
   try { FOLLOW = localStorage.getItem("dialler-follow") !== "off"; } catch (e) {}
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const toB64 = (u) => { let s = ""; for (const x of new Uint8Array(u)) s += String.fromCharCode(x); return btoa(s); };
@@ -66,18 +68,18 @@
     return toB64(await crypto.subtle.exportKey("spki", eph.publicKey)) + "." + toB64(body);
   }
 
-  // lead tabs: each new lead dialled opens in a NEW tab, so earlier leads stay open while she finishes them
-  // (needs pop-ups allowed for this site)
+  // lead tab: the CRM tab she opened once follows each new lead in the background (a tab that is navigated never takes focus)
+  const tabAlive = () => { try { return !!LEADWIN && !LEADWIN.closed; } catch (e) { return false; } };
   function follow(a) {
     if (!C.me.agent || !FOLLOW || !a.card || a.lead !== a.card.lead || FOLLOWED === a.card.sid) return;
-    const first = FOLLOWED === null;
     FOLLOWED = a.card.sid;
-    if (first && Date.now() - new Date(a.card.at) > 120000) return;   // page opened long into a call: don't pop an old lead
-    const w = window.open(CRM + a.card.lead, "_blank");
-    BLOCKED = !w;
+    if (!tabAlive()) return;   // no CRM tab yet: never pop one open by itself (that would pull her off this page)
+    try { LEADWIN.location.href = CRM + a.card.lead; } catch (e) { LEADWIN = null; }
   }
-  function openLeadTab(id) {   // a click: always allowed
-    BLOCKED = !window.open(CRM + id, "_blank"); draw();
+  function openLeadTab(e, id) {   // her click: plain click opens / re-points the CRM tab and shows it; Ctrl/Cmd/middle-click = new background tab
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;
+    e.preventDefault();
+    LEADWIN = window.open(CRM + id, "gems-crm-lead"); BLOCKED = !LEADWIN; draw();
   }
 
   const fmt = (iso) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
@@ -124,9 +126,10 @@
     SAVE[sid] = { state: "saving", t: Date.now() };
     draw();
     try {
-      const data = await sealLog({ v: 1, agent: a.email, lead: a.card.lead, sid, outcome: f.outcome, intent: f.intent || "", next: f.next || "",
+      const data = await sealLog({ v: 2, agent: a.email, lead: a.card.lead, sid, outcome: f.outcome, intent: f.intent || "", next: f.next || "",
         note: (f.note || "").slice(0, 4000), task: f.task ? { title: f.task, due: f.due || "" } : null, by: C.me.name,
-        status: f.status || "", campus: f.campus || "", lost_reason: f.status === "Lost" ? f.lost : "",
+        // only what she changed on the form: a status or campus set in the CRM after the call must never be overwritten (Arya, 9 Dec)
+        status: f.statusSet ? f.status || "" : "", picked: !!f.statusSet, campus: f.campus !== f.campus0 ? f.campus || "" : "", lost_reason: f.status === "Lost" ? f.lost : "",
         visit: f.status === "Visit Scheduled" && f.vdate && f.vtime && (f.vdate + " " + f.vtime) !== f.booked ? { at: f.vdate + " " + f.vtime, notes: f.vnotes || "" } : null });
       SAVE[sid].req = await send(a.email, "log", `${sid}:${f.outcome}${f.intent ? ":" + f.intent : ""}`, data);
     } catch (e) { SAVE[sid] = { state: "failed", msg: e.message }; }
@@ -156,16 +159,17 @@
         ...row("Next contact", day(L.next_contact_date)), ...row("Present school", L.current_school),
         ...row("Sibling", L.sibling_in_school ? "Already at GEMS" : ""), ...row("Enquired", day(L.creation))),
       notes.length ? h("div", { class: "lpnotes" }, notes.map((n) => h("div", null, h("b", null, `${day(n.at)}, ${n.by}: `), n.text))) : null,
-      h("div", { class: "lplinks" }, h("a", { class: "open", href: CRM + L.name, target: "_blank", onclick: (e) => { e.preventDefault(); openLeadTab(L.name); } }, "Open lead in CRM ↗"),
+      h("div", { class: "lplinks" }, h("a", { class: "open", href: CRM + L.name, target: "_blank", onclick: (e) => openLeadTab(e, L.name) }, "Open lead in CRM ↗"),
         C.me.agent ? h("label", { class: "lpfollow" }, h("input", { type: "checkbox", checked: FOLLOW, onchange: (e) => { FOLLOW = e.target.checked; try { localStorage.setItem("dialler-follow", FOLLOW ? "on" : "off"); } catch (x) {} draw(); } }),
-          " Open each new lead in a new tab") : null),
+          " CRM tab follows each new lead (in the background)") : null),
+      C.me.agent && FOLLOW && !tabAlive() ? h("p", { class: "note" }, "Click Open lead in CRM once. After that, that one CRM tab moves to each new lead by itself and this page stays in front. Ctrl-click (Cmd-click on Mac) opens a lead in a new background tab.") : null,
       C.me.agent && FOLLOW && BLOCKED ? h("div", { class: "banner warn" }, "Chrome blocked the lead tab. Click the blocked pop-up icon at the right end of the address bar, choose \"Always allow pop-ups and redirects\" for this site, then click Open lead in CRM once.") : null);
     // the form
     let f = FORM[a.email];
     if (!f || f.sid !== a.card.sid) {
       const nv = L.next_visit_on ? String(L.next_visit_on) : "";
       f = FORM[a.email] = { sid: a.card.sid, outcome: a.card.answered === false ? "nopick" : "", intent: "", next: "", note: "", task: "", due: "",
-        status: "", statusSet: false, campus: CAMPUSES.includes(L.territory) ? L.territory : "", lost: "",
+        status: "", statusSet: false, campus: CAMPUSES.includes(L.territory) ? L.territory : "", campus0: CAMPUSES.includes(L.territory) ? L.territory : "", lost: "",
         vdate: nv.slice(0, 10), vtime: nv.slice(11, 16), vnotes: "", booked: nv.slice(0, 16) };
       autoStatus(f, L);
     }

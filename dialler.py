@@ -421,6 +421,9 @@ def save():
         else: crm("PUT", f"/api/resource/CRM%20Lead/{lead}", lead_upd)
         done.append("lead")
     # campus, status and visit picked on the page (Jay, 7 Dec)
+    # only a status she picked on the form is written (Arya, 9 Dec): pages from before 9 Dec sent the status shown on the card
+    # even when she hadn't touched it, which put back New/Contacted over a Junk, Lost or visit she had just set in the CRM
+    if not f.get("picked"): f["status"] = ""
     want = f.get("status") or ""
     moved = lead_touch(lead, outcome in CONNECTED and not want)   # a status she picked wins over the automatic New -> Contacted
     if moved: done.append("lead " + ", ".join(f"{k}={v}" for k, v in moved.items()))
@@ -451,6 +454,7 @@ def lead_stage(lead, d, f, a):
     No message goes to the parent: GEMS Admissions Settings keeps every family message off. Returns what changed."""
     done, q = [], urllib.parse.quote(lead)
     campus, want = f.get("campus") or "", f.get("status") or ""
+    if (f.get("v") or 1) < 2: campus = ""   # pages from before 9 Dec always sent the card's campus: keep the CRM's own
     if campus and campus != d.get("territory"):
         if campus not in campuses(): sys.exit(f"unknown campus {campus!r}")
         if DRY: log("DRY would set campus", campus)
