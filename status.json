@@ -1,0 +1,132 @@
+{
+ "updated": "2026-12-12T22:46:34+05:30",
+ "run": 49002454551,
+ "window": "09:00-19:00",
+ "in_window": false,
+ "dry": false,
+ "errors": [],
+ "logkey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBovEZ398CulygJZAITRSEfoHMOnflX4lH3tSaskJV5nqH+n96oT24+vG7/E4h5UEgd5DOdWjySfWhElhvCm9wA==",
+ "agents": [
+  {
+   "name": "Arya",
+   "email": "arya.suresh@gemsedu.in",
+   "on": false,
+   "list": "never",
+   "state": "off",
+   "since": "2026-12-12T12:39:42Z",
+   "by": "Arya",
+   "req": "mxkejp6a0suy8",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-12",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "dnp": {
+     "total": 381,
+     "ready": 378,
+     "done_today": 2,
+     "resting": 1
+    },
+    "never": {
+     "total": 441,
+     "ready": 439,
+     "done_today": 2
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-08503",
+    "CRM-LEAD-2026-08500",
+    "CRM-LEAD-2026-08499",
+    "CRM-LEAD-2026-08498",
+    "CRM-LEAD-2026-08495"
+   ]
+  },
+  {
+   "name": "Minakshi",
+   "email": "minakshi.sharma@gemsedu.in",
+   "on": false,
+   "list": "dnp",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-12",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "dnp": {
+     "total": 423,
+     "ready": 423
+    },
+    "never": {
+     "total": 305,
+     "ready": 305
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-08396",
+    "CRM-LEAD-2026-08232",
+    "CRM-LEAD-2026-07869",
+    "CRM-LEAD-2026-07863",
+    "CRM-LEAD-2026-07860"
+   ]
+  },
+  {
+   "name": "Ritu",
+   "email": "ritu.sharma@gemsedu.in",
+   "on": false,
+   "list": "dnp",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-12",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "dnp": {
+     "total": 129,
+     "ready": 129
+    },
+    "never": {
+     "total": 58,
+     "ready": 58
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-07876",
+    "CRM-LEAD-2026-07870",
+    "CRM-LEAD-2026-07867",
+    "CRM-LEAD-2026-07843",
+    "CRM-LEAD-2026-07834"
+   ]
+  }
+ ],
+ "stopped": true
+}
