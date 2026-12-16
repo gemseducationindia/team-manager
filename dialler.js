@@ -10,7 +10,8 @@
 (() => {
   "use strict";
   const CRM = "https://gemseducation.m.frappe.cloud/crm/leads/";
-  const LISTS = { dnp: ["Last call not answered", "Parents who didn't pick up the last call"], never: ["Never connected", "Parents never reached on any call"] };
+  const LISTS = { dnp: ["Last call not answered", "Parents who didn't pick up the last call"], never: ["Never connected", "Parents never reached on any call"],
+    fresh: ["Fresh leads", "Never dialled yet (0 dials)"], one: ["One dial DNP", "Dialled once, didn't pick up, never connected"] };
   const STATE = {
     off: ["Off", ""], calling: ["Calling: your phone rings first, then the parent", "live"],
     on_call: ["Paused while you are on a call", "wait"], wrap_up: ["Short break after your call", "wait"],

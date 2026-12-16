@@ -1,6 +1,6 @@
 """Auto dialler for the central desk: one call at a time per counsellor, paced by the counsellor.
 
-    python dialler.py lists            # read only: today's lists per counsellor (DNP / never connected), with counts
+    python dialler.py lists            # read only: today's lists per counsellor (DNP / never connected / fresh / one dial DNP), with counts
     python dialler.py run              # the engine (Actions: .github/workflows/dialler.yml). DRY=1 = no calls, no CRM writes
     python dialler.py kick             # start the engine run if none is running (Actions: dialler-cmd.yml)
     python dialler.py save             # write a call logged on the page to the CRM (Actions: dialler-cmd.yml, cmd "log")
@@ -9,6 +9,8 @@ How it works
 - Lists, built from live CRM for leads OWNED by the counsellor (lead_owner), open (not Junk/Lost, not converted):
     dnp    = on Exotel, the last outgoing call to the number was not answered and no incoming call came from it since (Jay, 7 Dec)
     never  = on Exotel, no answered outgoing call and no incoming call at all, and the CRM shows no connected call either
+    fresh  = Fresh leads (Jay, 16 Dec): never dialled. No outgoing call on Exotel, no incoming call either, and no call on the CRM
+    one    = One dial DNP (Jay, 16 Dec): dialled exactly once on Exotel, not answered, no incoming call, and no connect on the CRM
   One entry per phone number (siblings and duplicates share a number: dialled once). Order: enquiries from the last
   new_lead_days first (newest first), then the number dialled longest ago (never dialled first).
 - Limits per number (team.json "dialler"): at most max_per_day dials a day, at least min_gap_hours apart, and after
@@ -60,7 +62,7 @@ exo_auth = "Basic " + base64.b64encode(f"{os.environ.get('EXOTEL_API_KEY', '')}:
 CONNECTED = {"Spoke to parent", "Call back later", "Asked for follow-up"}
 OUTCOMES = {"spoke": "Spoke to parent", "callback": "Call back later", "followup": "Asked for follow-up", "nopick": "Did not pick up", "wrong": "Wrong number"}
 INTENTS = {"hot": "Hot", "warm": "Warm", "cold": "Cold"}
-LISTS = ("dnp", "never")
+LISTS = ("dnp", "never", "fresh", "one")
 MAX_RUN = 5 * 3600 + 40 * 60   # an Actions job may run 6 hours: hand over to a fresh run before that
 
 
@@ -190,8 +192,28 @@ def exo_never(h):
     return not any((x[1] == "out" and x[2]) or x[1] == "in" for x in h)
 
 
+def exo_outs(h):
+    return [x for x in h if x[1] == "out"]
+
+
+def crm_no_connect(l):
+    return not (l["calls_connected"] or 0) and l["last_call_outcome"] not in CONNECTED
+
+
+def exo_fresh(h, l):
+    """Fresh leads (Jay, 16 Dec): 0 dials till date. Nothing on Exotel for the number (no outgoing, no incoming) and no call
+    outcome on the CRM lead (a call logged by hand counts as a dial)."""
+    return not h and not l["last_call_outcome"] and crm_no_connect(l)
+
+
+def exo_one(h, l):
+    """One dial DNP (Jay, 16 Dec): exactly 1 outgoing call on Exotel, not answered, no incoming call, no connect on the CRM."""
+    o = exo_outs(h)
+    return len(o) == 1 and not o[0][2] and not any(x[1] == "in" for x in h) and crm_no_connect(l)
+
+
 def build_lists(engine_calls=None):
-    """{email: {"dnp": [entry...], "never": [...], "counts": {...}}}; entry = {lead, phone, state, last}"""
+    """{email: {"dnp": [entry...], "never": [...], "fresh": [...], "one": [...], "counts": {...}}}; entry = {lead, phone, state, last}"""
     engine_calls = engine_calls or {}
     emails = [a["email"] for a in AGENTS]
     leads = crm_list("CRM Lead", ["name", "lead_owner", "mobile_no", "phone", "creation", "last_call_outcome", "calls_connected", "status"],
@@ -207,7 +229,9 @@ def build_lists(engine_calls=None):
             num = lambda l: last10(l["mobile_no"]) or last10(l["phone"])
             # Exotel's own call history decides (Jay, 7 Dec); the CRM's counts can miss calls made outside the CRM
             if kind == "dnp": pick = [l for l in mine if exo_dnp(exo.get(num(l), []))]
-            else: pick = [l for l in mine if exo_never(exo.get(num(l), [])) and not (l["calls_connected"] or 0) and l["last_call_outcome"] not in CONNECTED]
+            elif kind == "never": pick = [l for l in mine if exo_never(exo.get(num(l), [])) and crm_no_connect(l)]
+            elif kind == "fresh": pick = [l for l in mine if exo_fresh(exo.get(num(l), []), l)]
+            else: pick = [l for l in mine if exo_one(exo.get(num(l), []), l)]
             seen, entries = set(), []
             for l in sorted(pick, key=lambda l: l["creation"], reverse=True):   # newest lead keeps a shared number
                 n = last10(l["mobile_no"]) or last10(l["phone"])
