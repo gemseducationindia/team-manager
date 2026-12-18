@@ -15,9 +15,9 @@
   const STATE = {
     off: ["Off", ""], calling: ["Calling: your phone rings first, then the parent", "live"],
     on_call: ["Paused while you are on a call", "wait"], wrap_up: ["Short break after your call", "wait"],
-    outcome: ["Waiting for the outcome of your last call", "askst"], outside_hours: ["Outside calling hours (Mon to Sat, 9 am to 7 pm)", "wait"],
+    outcome: ["Waiting for the outcome of your last call", "askst"], outside_hours: ["Outside calling hours", "wait"],
     paused_missed: ["Paused: you didn't answer 2 calls. Press Start when you are ready", "bad"], list_done: ["Nothing left to call right now", "wait"],
-    engine_stopped: ["Sleeping. Starts again at 9 am", "wait"], starting: ["Starting…", "wait"],
+    engine_stopped: ["Sleeping. Press Start to wake it", "wait"], starting: ["Starting…", "wait"],
   };
   const OUT = [["spoke", "Spoke to parent"], ["callback", "Call back later"], ["followup", "Asked for follow-up"], ["wrong", "Wrong number"], ["nopick", "Did not pick up"]];
   const CONN = new Set(["spoke", "callback", "followup"]);
@@ -264,7 +264,7 @@
   function draw() {
     if (!EL) return;
     const parts = [h("div", { class: "head" }, h("div", null, h("h2", null, C.me.agent ? "My auto dialler" : "Auto dialler"),
-      h("p", { class: "sub" }, "Calls one parent at a time from your list, Mon to Sat, 9 am to 7 pm. Your phone rings first and the parent is dialled when you answer. It pauses by itself whenever you are on any call.")),
+      h("p", { class: "sub" }, "Calls one parent at a time from your list, any day, any time. Your phone rings first and the parent is dialled when you answer. It pauses by itself whenever you are on any call.")),
       ST && ST.updated ? h("span", { class: "fresh" }, "Updated " + fmt(ST.updated)) : null)];
     if (!C.canSend) parts.push(h("div", { class: "banner warn" }, "This login isn't connected yet. Ask the admin (Dr Jay Vora) to open the Central Team Manager once; it then gets access automatically."));
     if (ERR) parts.push(h("div", { class: "banner bad" }, ERR));
@@ -280,7 +280,7 @@
       else parts.push(h("div", { class: "agents" }, agents.map((a) => card(a, stale))), ...panels);
     }
     if (!ST) parts.push(h("p", { class: "note" }, "Counts appear once the lists are built (8 am daily)."));
-    parts.push(h("p", { class: "note" }, "Lists refresh from the CRM every 20 minutes, 8 am to 7 pm Mon to Sat, and straight away when someone presses Start. A number is dialled at most twice a day, 3 hours apart, and rests after 6 unanswered tries in a row. Leads owned by the counsellor only; Junk, Lost and converted leads are left out."));
+    parts.push(h("p", { class: "note" }, "Lists refresh from the CRM every 20 minutes while the dialler is running, and straight away when someone presses Start. A number is dialled at most twice a day, 3 hours apart, and rests after 6 unanswered tries in a row. Leads owned by the counsellor only; Junk, Lost and converted leads are left out."));
     EL.replaceChildren(...parts);
   }
 

@@ -18,7 +18,7 @@ How it works
 - Switches: the page starts the "Auto dialler command" run (dialler-cmd.yml) whose run name carries the command
   ("dialler|<agent email>|start|dnp|<req>|<who>", stop, outcome). The engine reads those run names from the Actions API, so a
   command reaches it in a few seconds, and on start it rebuilds who is on from the latest start/stop per counsellor.
-- Before every dial, for each counsellor who is on: inside the calling window (Mon-Sat 9 am-7 pm IST), not on any Exotel call
+- Before every dial, for each counsellor who is on: inside the calling window (team.json: any hour, every day since 18 Dec), not on any Exotel call
   (Exotel shows her phone busy, or a call to or from her phone is queued, ringing or in progress), and wrap_up seconds since her
   last call ended. Then Exotel "connect": her phone rings first, the parent is dialled only after she answers, from her own
   ExoPhone. So inbound and outbound calls pause the dialler by themselves, and no parent ever waits for a free agent.
@@ -730,11 +730,12 @@ def run():
             except Exception as e: log("publish", e)
         # stop: nobody on for 10 minutes, after the window, or near the 6-hour job limit (hand over to a fresh run)
         busy_any = any(ag.cur for ag in A.values())
-        # stay up all working day (8 am to 7 pm, Mon to Sat) so the lists on the page keep refreshing every 20 minutes
-        workday = t.weekday() in D["days"] and "08:00" <= t.strftime("%H:%M") < D["end"]
+        # stay up all working day (8 am to 7 pm, Mon to Sat) so the lists on the page keep refreshing every 20 minutes;
+        # outside those hours the engine runs only while someone is on (Start wakes it at any hour)
+        workday = t.weekday() in range(6) and "08:00" <= t.strftime("%H:%M") < "19:00"
         if anyone or busy_any or workday: idle_since = time.time()
         if not busy_any:
-            if time.time() - idle_since > 10 * 60 or (not in_window(t) and t.strftime("%H:%M") >= D["end"]):
+            if time.time() - idle_since > 10 * 60 or (not anyone and not in_window(t) and t.strftime("%H:%M") >= D["end"]):
                 log("stopping: " + ("calling hours over" if anyone else "nobody on")); break
             if time.time() - t0 > MAX_RUN:
                 log("handing over to a fresh run")
