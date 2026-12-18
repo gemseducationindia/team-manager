@@ -284,7 +284,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   const uidOf = async (name) => hex(await crypto.subtle.digest("SHA-256", enc("gems-productivity:" + name.trim().toLowerCase()))).slice(0, 32);
   const users = async () => (await fetch("../gems-team-productivity/users.json?t=" + Date.now(), { cache: "no-store" })).json();
   // central counsellors (team.json): a counsellor login carries the hashed CRM user name of the counsellor it belongs to
-  const AGENTS = [{ name: "Arya", email: "arya.suresh@gemsedu.in" }, { name: "Minakshi", email: "minakshi.sharma@gemsedu.in" }, { name: "Ritu", email: "ritu.sharma@gemsedu.in" }];
+  const AGENTS = [{ name: "Arya", email: "arya.suresh@gemsedu.in" }];
   const personOf = async (email) => hex(await crypto.subtle.digest("SHA-256", enc("gems-productivity:person:" + email.split("@")[0].trim().toLowerCase()))).slice(0, 16);
   async function counsellorOf(u) {
     try {
