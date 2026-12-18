@@ -1,6 +1,6 @@
-# Auto dialler engine (dialler.py run). Started at 8:00 am IST Mon-Sat (builds the day's lists, then dials for whoever is on
-# from 9 am) and whenever a counsellor presses Start (dialler-cmd.yml). It stops when nobody has been on for 10 minutes or at
-# the end of calling hours, and hands over to a fresh run before the 6-hour job limit. Only one engine runs at a time.
+# Auto dialler engine (dialler.py run). Started at 8:00 am IST Mon-Sat (builds the day's lists, then dials for whoever is on)
+# and whenever a counsellor presses Start (dialler-cmd.yml), at any hour on any day. It stops when nobody has been on for
+# 10 minutes (after 7 pm or on Sunday), and hands over to a fresh run before the 6-hour job limit. Only one engine runs at a time.
 name: Auto dialler
 run-name: "Auto dialler engine"
 on:
