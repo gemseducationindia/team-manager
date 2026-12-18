@@ -91,6 +91,9 @@ def main():
     roles, full = defaultdict(set), {}
     for u in get("User", ["name", "full_name", "enabled", "roles.role"]):
         if u["enabled"]: roles[u["name"]].add(u.get("role")); full[u["name"]] = u["full_name"] or u["name"]
+    # central counsellors who have left (logins disabled 18 Dec 2026, Jay): keep their past numbers
+    for u, n in {"minakshi.sharma@gemsedu.in": "Minakshi Sharma", "ritu.sharma@gemsedu.in": "Ritu Sharma"}.items():
+        roles[u].add("GEMS Central Counsellor"); full.setdefault(u, n)
     agents = sorted(u for u, r in roles.items() if "GEMS Central Counsellor" in r and "System Manager" not in r)
     aidx = {u: i for i, u in enumerate(agents)}
     people = [{"n": full[u].split(" ")[0], "full": full[u]} for u in agents]
