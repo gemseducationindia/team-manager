@@ -1,0 +1,65 @@
+{
+ "updated": "2026-12-19T19:20:40+05:30",
+ "run": 50485384981,
+ "window": "00:00-24:00",
+ "in_window": true,
+ "dry": false,
+ "errors": [],
+ "logkey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBovEZ398CulygJZAITRSEfoHMOnflX4lH3tSaskJV5nqH+n96oT24+vG7/E4h5UEgd5DOdWjySfWhElhvCm9wA==",
+ "agents": [
+  {
+   "name": "Arya",
+   "email": "arya.suresh@gemsedu.in",
+   "on": false,
+   "list": "fresh",
+   "state": "off",
+   "since": "2026-12-19T12:13:32Z",
+   "by": "Arya",
+   "req": "mxudoyje2czvq",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-19",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "dnp": {
+     "total": 424,
+     "ready": 410,
+     "later": 11,
+     "resting": 2,
+     "done_today": 1
+    },
+    "never": {
+     "total": 438,
+     "ready": 434,
+     "later": 3,
+     "resting": 1
+    },
+    "fresh": {
+     "total": 77,
+     "ready": 77
+    },
+    "one": {
+     "total": 227,
+     "later": 1,
+     "ready": 226
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-09521",
+    "CRM-LEAD-2026-09520",
+    "CRM-LEAD-2026-09518",
+    "CRM-LEAD-2026-09517",
+    "CRM-LEAD-2026-09516"
+   ]
+  }
+ ],
+ "stopped": true
+}
