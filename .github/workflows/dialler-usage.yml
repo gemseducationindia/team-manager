@@ -1,0 +1,25 @@
+# Auto dialler usage log (Jay, 23 Dec): the page sends sign-ins, visits, activity and dialler actions (with IP and rough place),
+# sealed to the dialler's log key; this job appends them to usage/<YYYY-MM>.jsonl on the dialler-usage branch, each event
+# sealed to the admin logins only. The run name carries only the login's short id.
+name: Auto dialler usage
+run-name: "usage|${{ inputs.u }}"
+on:
+  workflow_dispatch:
+    inputs:
+      u: {description: "login id (16 hex)", required: true}
+      data: {description: "events, encrypted to the dialler's log key", required: true}
+permissions: {contents: write}
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q cryptography
+      - name: Append the events
+        env:
+          CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DIALLER_U: ${{ inputs.u }}
+          DIALLER_DATA: ${{ inputs.data }}
+        run: python -u dialler.py usage
