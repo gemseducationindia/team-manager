@@ -470,7 +470,7 @@ USAGE_BRANCH = "dialler-usage"
 
 def usage():
     """Sign-ins, visits, activity and dialler actions sent by the page (sealed to the log key), with IP and rough place.
-    Each event is appended as one line to usage/<YYYY-MM>.jsonl on the dialler-usage branch, sealed to the ADMIN logins only
+    Each batch of events is appended as one line (a sealed list; the first line, 23 Dec, is a single event) to usage/<YYYY-MM>.jsonl on the dialler-usage branch, sealed to the ADMIN logins only
     (logins.json "admin"), so nobody else can read who did what or from where."""
     f = open_log(os.environ.get("DIALLER_DATA", ""))
     u = re.sub(r"[^0-9a-f]", "", os.environ.get("DIALLER_U", ""))[:16]
@@ -486,7 +486,12 @@ def usage():
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T[\d:.]+Z?", at): continue
         rec = {"at": at, "u": u, "name": clean(f.get("name"), 80), "agent": clean(f.get("agent"), 80), "e": clean(ev.get("e"), 20),
                "r": clean(ev.get("r"), 120), "ip": clean(ev.get("ip"), 45), "loc": clean(ev.get("loc"), 80), "ua": clean(f.get("ua"), 60)}
-        lines.setdefault(at[:7], []).append(json.dumps(seal(rec, admins), separators=(",", ":")))
+        if f.get("site") == "hub": rec["site"] = "hub"   # a counsellor on the Reports Hub (she has no Pulse token to log it with)
+        to = clean(ev.get("to"), 30)
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}T[\d:.]+Z?", to): rec["to"] = to   # end of an "active" stretch
+        lines.setdefault(at[:7], []).append(rec)
+    n = sum(len(v) for v in lines.values())
+    lines = {m: [json.dumps(seal(v, admins), separators=(",", ":"))] for m, v in lines.items()}   # one sealed line per batch
     if not lines: print("no events"); return
     if DRY or not GH:
         print("DRY usage", {m: len(v) for m, v in lines.items()}); return
@@ -503,7 +508,7 @@ def usage():
         subprocess.run(["git", "-c", "user.name=GEMS Auto dialler", "-c", "user.email=gemseducationindia@users.noreply.github.com",
                         "commit", "-q", "-m", "Dialler usage"], cwd=d, check=True)
         if subprocess.run(["git", "push", "-q", url, "HEAD:" + USAGE_BRANCH], cwd=d).returncode == 0:
-            print("saved", sum(len(v) for v in lines.values()), "events"); return
+            print("saved", n, "events"); return
         time.sleep(2 + 3 * i)   # someone else appended at the same moment: start again from the new head
     sys.exit("usage push failed")
 
