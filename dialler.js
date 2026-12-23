@@ -13,6 +13,12 @@
   const CRM = "https://gemseducation.m.frappe.cloud/crm/leads/";
   const LISTS = { dnp: ["Last call not answered", "Parents who didn't pick up the last call"], never: ["Never connected", "Parents never reached on any call"],
     fresh: ["Fresh leads", "Never dialled yet (0 dials)"], one: ["One dial DNP", "Dialled once, didn't pick up, never connected"] };
+  // school counsellors (Jay, 23 Dec): the 4 public CRM lead views, same names as in the CRM
+  const SCHOOL_LISTS = { untouched: ["Fresh (untouched) leads", "New enquiries, never called"], never4: ["Never interacted (<4 calls)", "Not reached yet, fewer than 4 calls"],
+    interacted: ["Interacted, visit not scheduled", "Spoke to the parent, no visit booked yet"], visit: ["Visit scheduled, not done", "Remind the family about their visit"] };
+  const isSchool = (a) => !!(a.school && a.school !== "Central desk") || !!((C && C.agents.find((x) => x.email === a.email)) || {}).school;
+  const listsOf = (a) => isSchool(a) ? SCHOOL_LISTS : LISTS;
+  const firstOf = (a) => Object.keys(listsOf(a))[0];
   const STATE = {
     off: ["Off", ""], calling: ["Calling: your phone rings first, then the parent", "live"],
     on_call: ["Paused while you are on a call", "wait"], wrap_up: ["Short break after your call", "wait"],
@@ -226,9 +232,10 @@
     const [txt, cls] = STATE[st] || [st, ""];
     const c = a.counts || {}, t = a.today || {};
     const ready = (k) => (c[k] && c[k].ready) || 0;
-    const list = on ? a.list || "dnp" : SEL[a.email] || a.list || "dnp";   // switching list while on restarts on the new list
+    const L0 = listsOf(a), dflt = (x) => (x && x in L0 ? x : firstOf(a));
+    const list = on ? dflt(a.list) : dflt(SEL[a.email] || a.list);   // switching list while on restarts on the new list
     // two big choice cards; locked while the dialler is on, so a stray tap can't switch lists mid-session
-    const pick = h("div", { class: "lists", role: "radiogroup", "aria-label": "Which list to call" }, Object.entries(LISTS).map(([k, [l, sub]]) => {
+    const pick = h("div", { class: "lists", role: "radiogroup", "aria-label": "Which list to call" }, Object.entries(L0).map(([k, [l, sub]]) => {
       const sel = list === k, n = c[k] ? ready(k) : null;
       return h("button", { class: "lchoice" + (sel ? " sel" : ""), role: "radio", "aria-checked": String(sel), disabled: !!p || (on && !sel),
         title: on && !sel ? "Pause first to change the list" : c[k] ? `${c[k].total} leads, ${n} ready to call now` : "",
@@ -272,7 +279,7 @@
     const stale = !ST || ST.stopped || Date.now() - new Date(ST.updated) > 90000;
     if (ST && ST.dry) parts.push(h("div", { class: "banner warn" }, "Test mode: no real calls are made."));
     if (ST && ST.errors && ST.errors.length && C.me.manager) parts.push(h("div", { class: "banner warn" }, "Recent problems: " + ST.errors.slice(0, 3).join(" · ")));
-    let agents = (ST && ST.agents) || C.agents.map((a) => ({ name: a.name, email: a.email, on: false, list: "dnp" }));
+    let agents = (ST && ST.agents) || C.agents.map((a) => ({ name: a.name, email: a.email, school: a.school, on: false, list: firstOf(a) }));
     if (C.me.agent) agents = agents.filter((a) => a.email === C.me.agent);
     else {   // managers: the central desk; admins: the central desk or one school at a time
       const grp = (a) => a.school || (C.agents.find((x) => x.email === a.email) || {}).school || "Central desk";

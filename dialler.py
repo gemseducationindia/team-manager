@@ -7,7 +7,10 @@ per counsellor, paced by the counsellor. Each signs in with her official email a
     python dialler.py save             # write a call logged on the page to the CRM (Actions: dialler-cmd.yml, cmd "log")
 
 How it works
-- Lists, built from live CRM for leads OWNED by the counsellor (lead_owner), open (not Junk/Lost, not converted):
+- School counsellors' lists (Jay, 23 Dec) are the 4 public CRM lead views, filters and order read live from the CRM:
+    untouched = "Fresh (untouched) leads" (200), never4 = "Never interacted (<4 calls)" (197),
+    interacted = "Interacted, visit not scheduled" (198), visit = "Visit scheduled, not done" (199); owned by her, open.
+- Central desk lists, built from live CRM for leads OWNED by the counsellor (lead_owner), open (not Junk/Lost, not converted):
     dnp    = on Exotel, the last outgoing call to the number was not answered and no incoming call came from it since (Jay, 7 Dec)
     never  = on Exotel, no answered outgoing call and no incoming call at all, and the CRM shows no connected call either
     fresh  = Fresh leads (Jay, 16 Dec): never dialled. No outgoing call on Exotel, no incoming call either, and no call on the CRM
@@ -64,6 +67,10 @@ CONNECTED = {"Spoke to parent", "Call back later", "Asked for follow-up"}
 OUTCOMES = {"spoke": "Spoke to parent", "callback": "Call back later", "followup": "Asked for follow-up", "nopick": "Did not pick up", "wrong": "Wrong number"}
 INTENTS = {"hot": "Hot", "warm": "Warm", "cold": "Cold"}
 LISTS = ("dnp", "never", "fresh", "one")
+# school counsellors (Jay, 23 Dec): their 4 lists are the CRM's public lead views, read live so the dialler always matches the CRM
+SCHOOL_VIEWS = {"untouched": 200, "never4": 197, "interacted": 198, "visit": 199}
+ALL_LISTS = LISTS + tuple(SCHOOL_VIEWS)
+first_list = lambda a: "untouched" if a.get("school") else "dnp"
 MAX_RUN = 5 * 3600 + 40 * 60   # an Actions job may run 6 hours: hand over to a fresh run before that
 
 
@@ -216,7 +223,7 @@ def exo_one(h, l):
 def build_lists(engine_calls=None):
     """{email: {"dnp": [entry...], "never": [...], "fresh": [...], "one": [...], "counts": {...}}}; entry = {lead, phone, state, last}"""
     engine_calls = engine_calls or {}
-    emails = [a["email"] for a in AGENTS]
+    emails = [a["email"] for a in AGENTS if not a.get("school")]
     leads = crm_list("CRM Lead", ["name", "lead_owner", "mobile_no", "phone", "creation", "last_call_outcome", "calls_connected", "status"],
                      [["lead_owner", "in", emails], ["converted", "=", 0], ["status", "not in", ["Junk", "Lost"]]])
     hist = calls_by_number()
@@ -224,6 +231,7 @@ def build_lists(engine_calls=None):
     cutoff = now() - timedelta(days=D["new_lead_days"])
     out = {}
     for a in AGENTS:
+        if a.get("school"): continue
         mine = [l for l in leads if l["lead_owner"] == a["email"]]
         res = {"counts": {}}
         for kind in LISTS:
@@ -249,6 +257,36 @@ def build_lists(engine_calls=None):
             for e in entries: c[e["state"]] = c.get(e["state"], 0) + 1
             res["counts"][kind] = c
         out[a["email"]] = res
+    school = [a for a in AGENTS if a.get("school")]
+    if school: out.update(school_lists(school, hist, engine_calls))
+    return out
+
+
+def school_lists(agents, hist, engine_calls):
+    """{email: {view key: [entry...], "counts": {...}}} for school counsellors: each CRM view's own filters and order, plus
+    owned by the counsellor, open (not converted, not Junk/Lost). Per-number limits as for the central desk."""
+    emails = [a["email"] for a in agents]
+    out = {e: {"counts": {}} for e in emails}
+    for key, vid in SCHOOL_VIEWS.items():
+        v = crm("GET", f"/api/resource/CRM%20View%20Settings/{vid}")["data"]
+        f = json.loads(v.get("filters") or "{}")
+        flt = [[k, x[0], x[1]] if isinstance(x, list) else [k, "=", x] for k, x in f.items()]
+        flt += [["lead_owner", "in", emails], ["converted", "=", 0], ["status", "not in", ["Junk", "Lost"]]]
+        leads = crm_list("CRM Lead", ["name", "lead_owner", "mobile_no", "phone", "creation"], flt, order=v.get("order_by") or "creation desc")
+        seen = {e: set() for e in emails}
+        lists = {e: [] for e in emails}
+        for l in leads:
+            n = last10(l["mobile_no"]) or last10(l["phone"])
+            o = l["lead_owner"]
+            if not n or n[0] not in "6789" or n in seen[o]: continue
+            seen[o].add(n)
+            state, last = number_state(hist.get(n, []), engine_calls.get(n, []))
+            lists[o].append({"lead": l["name"], "phone": "0" + n, "state": state, "last": last.isoformat() if last else None, "created": l["creation"]})
+        for e in emails:
+            out[e][key] = lists[e]
+            c = {"total": len(lists[e])}
+            for x in lists[e]: c[x["state"]] = c.get(x["state"], 0) + 1
+            out[e]["counts"][key] = c
     return out
 
 
@@ -586,7 +624,7 @@ def in_window(t=None):
 
 class Agent:
     def __init__(self, a):
-        self.a = a; self.on = False; self.list = "dnp"; self.since = None; self.by = ""
+        self.a = a; self.on = False; self.list = first_list(a); self.since = None; self.by = ""
         self.paused = None          # engine pause reason ("missed")
         self.cur = None             # live call {sid, lead, phone, started}
         self.wait = None            # waiting for outcome {sid, lead, until}
@@ -624,7 +662,7 @@ def run():
         ag = A.get(c["agent"])
         if not ag: return
         if c["cmd"] == "start":
-            ag.on = True; ag.list = c["arg"] if c["arg"] in LISTS else "dnp"; ag.since = c["at"]; ag.by = c["by"]; ag.paused = None; ag.missed = 0
+            ag.on = True; ag.list = c["arg"] if c["arg"] in ALL_LISTS else first_list(ag.a); ag.since = c["at"]; ag.by = c["by"]; ag.paused = None; ag.missed = 0
             rebuild[0] = True
         elif c["cmd"] == "stop":
             ag.on = False; ag.since = c["at"]; ag.by = c["by"]
@@ -787,7 +825,7 @@ def show_lists():
     for a in AGENTS:
         c = L[a["email"]]["counts"]
         print(a["name"], json.dumps(c))
-        for kind in LISTS:
+        for kind in (tuple(SCHOOL_VIEWS) if a.get("school") else LISTS):
             print("  first", kind, [e["lead"] for e in L[a["email"]][kind] if e["state"] == "ready"][:5])
 
 
