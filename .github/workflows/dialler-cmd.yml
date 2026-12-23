@@ -9,7 +9,7 @@ on:
     inputs:
       agent: {description: "counsellor email", required: true}
       cmd: {description: "start, stop or outcome", required: true, type: choice, options: [start, stop, outcome, log]}
-      arg: {description: "start: dnp, never, fresh or one; outcome/log: <call sid>:<spoke|callback|followup|nopick|wrong>[:hot|warm|cold]", required: false, default: ""}
+      arg: {description: "start: dnp, never, fresh, one (central) or untouched, never4, interacted, visit (school); outcome/log: <call sid>:<spoke|callback|followup|nopick|wrong>[:hot|warm|cold]", required: false, default: ""}
       req: {description: "request id from the page", required: false, default: ""}
       by: {description: "who pressed it", required: false, default: ""}
       data: {description: "log: the form, encrypted to the dialler's log key", required: false, default: ""}

@@ -1,6 +1,7 @@
 // Auto dialler tab of the Central Team Manager. Reads the engine's live status (dialler-status branch, status.json, written by
-// dialler.py) and sends Start / Stop / call outcome as "Auto dialler command" runs (dialler-cmd.yml). Managers and admins see
-// every counsellor; a counsellor login sees only her own dialler.
+// dialler.py) and sends Start / Stop / call outcome as "Auto dialler command" runs (dialler-cmd.yml). A counsellor login (central
+// desk or school, signed in with her official email) sees only her own dialler. Central Team Manager logins see the central desk;
+// admins also pick a school (school counsellors, Jay 23 Dec).
 // Lead card: the engine puts the dialled lead's details in status.json encrypted for the logins that may see them; the page
 // opens it with the signed-in login's private key. "Save to CRM" encrypts the form to the dialler's log key and starts a
 // "log" command run, which writes the call log outcome, intent, note, next contact and task to the CRM.
@@ -12,12 +13,18 @@
   const CRM = "https://gemseducation.m.frappe.cloud/crm/leads/";
   const LISTS = { dnp: ["Last call not answered", "Parents who didn't pick up the last call"], never: ["Never connected", "Parents never reached on any call"],
     fresh: ["Fresh leads", "Never dialled yet (0 dials)"], one: ["One dial DNP", "Dialled once, didn't pick up, never connected"] };
+  // school counsellors (Jay, 23 Dec): the 4 public CRM lead views, same names as in the CRM
+  const SCHOOL_LISTS = { untouched: ["Fresh (untouched) leads", "New enquiries, never called"], never4: ["Never interacted (<4 calls)", "Not reached yet, fewer than 4 calls"],
+    interacted: ["Interacted, visit not scheduled", "Spoke to the parent, no visit booked yet"], visit: ["Visit scheduled, not done", "Remind the family about their visit"] };
+  const isSchool = (a) => !!(a.school && a.school !== "Central desk") || !!((C && C.agents.find((x) => x.email === a.email)) || {}).school;
+  const listsOf = (a) => isSchool(a) ? SCHOOL_LISTS : LISTS;
+  const firstOf = (a) => Object.keys(listsOf(a))[0];
   const STATE = {
     off: ["Off", ""], calling: ["Calling: your phone rings first, then the parent", "live"],
     on_call: ["Paused while you are on a call", "wait"], wrap_up: ["Short break after your call", "wait"],
     outcome: ["Waiting for the outcome of your last call", "askst"], outside_hours: ["Outside calling hours", "wait"],
     paused_missed: ["Paused: you didn't answer 2 calls. Press Start when you are ready", "bad"], list_done: ["Nothing left to call right now", "wait"],
-    engine_stopped: ["Sleeping. Press Start to wake it", "wait"], starting: ["Starting…", "wait"],
+    engine_stopped: ["Sleeping. Press Start to wake it", "wait"], not_set_up: ["Calling isn't set up for you yet. Ask the CRM desk (Senthil) to check your telephony agent", "bad"], starting: ["Starting…", "wait"],
   };
   const OUT = [["spoke", "Spoke to parent"], ["callback", "Call back later"], ["followup", "Asked for follow-up"], ["wrong", "Wrong number"], ["nopick", "Did not pick up"]];
   const CONN = new Set(["spoke", "callback", "followup"]);
@@ -34,7 +41,7 @@
   // the status a call leads to: a connected call moves a New lead to Contacted, unless she picked a status herself
   const autoStatus = (f, L) => { if (!f.statusSet) f.status = L.status === "New" && CONN.has(f.outcome) ? "Contacted" : L.status || "New"; };
   const RES = { answered: "Answered", no_answer: "Not answered", you_missed: "You missed it" };
-  let h, C = null, EL = null, ST = null, ERR = null, timer = null, PEND = {}, INTENT = {}, SEL = {};
+  let h, C = null, EL = null, ST = null, ERR = null, timer = null, PEND = {}, INTENT = {}, SEL = {}, GROUP = "Central desk";
   const CARDS = {};          // card.c -> opened lead card (or null if this login has no key for it)
   const FORM = {};           // agent email -> {sid, outcome, intent, next, note, task, due}
   const SAVE = {};           // call sid -> {state: saving|saved|failed, req, t, msg}
@@ -225,9 +232,10 @@
     const [txt, cls] = STATE[st] || [st, ""];
     const c = a.counts || {}, t = a.today || {};
     const ready = (k) => (c[k] && c[k].ready) || 0;
-    const list = on ? a.list || "dnp" : SEL[a.email] || a.list || "dnp";   // switching list while on restarts on the new list
+    const L0 = listsOf(a), dflt = (x) => (x && x in L0 ? x : firstOf(a));
+    const list = on ? dflt(a.list) : dflt(SEL[a.email] || a.list);   // switching list while on restarts on the new list
     // two big choice cards; locked while the dialler is on, so a stray tap can't switch lists mid-session
-    const pick = h("div", { class: "lists", role: "radiogroup", "aria-label": "Which list to call" }, Object.entries(LISTS).map(([k, [l, sub]]) => {
+    const pick = h("div", { class: "lists", role: "radiogroup", "aria-label": "Which list to call" }, Object.entries(L0).map(([k, [l, sub]]) => {
       const sel = list === k, n = c[k] ? ready(k) : null;
       return h("button", { class: "lchoice" + (sel ? " sel" : ""), role: "radio", "aria-checked": String(sel), disabled: !!p || (on && !sel),
         title: on && !sel ? "Pause first to change the list" : c[k] ? `${c[k].total} leads, ${n} ready to call now` : "",
@@ -271,8 +279,18 @@
     const stale = !ST || ST.stopped || Date.now() - new Date(ST.updated) > 90000;
     if (ST && ST.dry) parts.push(h("div", { class: "banner warn" }, "Test mode: no real calls are made."));
     if (ST && ST.errors && ST.errors.length && C.me.manager) parts.push(h("div", { class: "banner warn" }, "Recent problems: " + ST.errors.slice(0, 3).join(" · ")));
-    let agents = (ST && ST.agents) || C.agents.map((a) => ({ name: a.name, email: a.email, on: false, list: "dnp" }));
+    let agents = (ST && ST.agents) || C.agents.map((a) => ({ name: a.name, email: a.email, school: a.school, on: false, list: firstOf(a) }));
     if (C.me.agent) agents = agents.filter((a) => a.email === C.me.agent);
+    else {   // managers: the central desk; admins: the central desk or one school at a time
+      const grp = (a) => a.school || (C.agents.find((x) => x.email === a.email) || {}).school || "Central desk";
+      const groups = [...new Set(agents.map(grp))];
+      if (!C.me.admin || !groups.includes(GROUP)) GROUP = "Central desk";
+      if (C.me.admin && groups.length > 1) parts.push(h("div", { class: "seg-ctl", style: "flex-wrap:wrap;margin-bottom:12px" }, groups.map((g) => {
+        const n = agents.filter((a) => grp(a) === g && a.on).length;
+        return h("button", { class: g === GROUP ? "on" : "", onclick: () => { GROUP = g; draw(); } }, g + (n ? ` (${n} on)` : ""));
+      })));
+      agents = agents.filter((a) => grp(a) === GROUP);
+    }
     if (!agents.length) parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, "No dialler for this login.")));
     else {
       const panels = agents.filter((a) => a.card && (a.on || a.lead)).map(leadPanel);
