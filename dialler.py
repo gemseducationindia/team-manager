@@ -566,6 +566,11 @@ def lead_stage(lead, d, f, a):
             r = crm("POST", "/api/method/gems_crm.desks.hand_over", {"doctype": "CRM Lead", "name": lead, "campus": campus}).get("message") or {}
             log("handed over", lead, "->", (r.get("counsellor") or "?"))
         e = crm("GET", f"/api/resource/CRM%20Lead/{q}")["data"]
+        # a school counsellor's own lead stays hers after she books the visit (Jay, 23 Dec); a central lead goes to the school
+        if a.get("school") and e.get("lead_owner") != a["email"] and campus == a.get("campus"):
+            crm("PUT", f"/api/resource/CRM%20Lead/{q}", {"lead_owner": a["email"]})
+            log("kept owner", lead, a["email"], "was", e.get("lead_owner"))
+            e = crm("GET", f"/api/resource/CRM%20Lead/{q}")["data"]
         done.append(f"school {e.get('desk')} owner {str(e.get('lead_owner') or '').split('@')[0]}")
         return done
     if want == d.get("status"): return done
