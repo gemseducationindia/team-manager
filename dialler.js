@@ -204,7 +204,7 @@
     let form;
     if (saved) form = h("div", { class: "lpform done" }, h("h4", null, "Saved to the CRM ✓"),
       h("p", { class: "note" }, f.status === "Visit Scheduled" && f.vdate && (f.vdate + " " + f.vtime) !== f.booked
-        ? "Visit booked for " + day(f.vdate) + ", " + f.vtime + ". The " + short(f.campus) + " counsellor has the family now. " : "Outcome, status, campus, note, next contact and task are on the lead. ", lead(a.card.lead)));
+        ? "Visit booked for " + day(f.vdate) + ", " + f.vtime + (L.desk === "School" ? ". The lead stays with you. " : ". The " + short(f.campus) + " counsellor has the family now. ") : "Outcome, status, campus, note, next contact and task are on the lead. ", lead(a.card.lead)));
     else form = h("form", { class: "lpform logform", onsubmit: (e) => { e.preventDefault(); if (!f.outcome || saving) return; saveLog(a, f); } },
       h("h4", null, "Log this call"), h("p", { class: "note" }, "Saves straight to the CRM. No email goes to the parent."),
       h("label", null, "Outcome"), seg("outcome", OUT),
