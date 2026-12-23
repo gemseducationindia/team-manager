@@ -1,10 +1,24 @@
 {
  "rule": "Central admissions desk",
  "agents": [
-  {"name": "Arya", "email": "arya.suresh@gemsedu.in", "exotel_user": "0eac5dcc51e84d219440279ef2ed8a2a", "phone": "09076228803", "caller_id": "09228857102"}
+  {
+   "name": "Arya",
+   "email": "arya.suresh@gemsedu.in",
+   "exotel_user": "0eac5dcc51e84d219440279ef2ed8a2a",
+   "phone": "09076228803",
+   "caller_id": "09228857102"
+  }
  ],
  "dialler": {
-  "days": [0, 1, 2, 3, 4, 5, 6],
+  "days": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
   "start": "00:00",
   "end": "24:00",
   "wrapup_secs": 45,
@@ -16,5 +30,139 @@
   "max_unanswered": 6,
   "missed_agent_pause": 2,
   "new_lead_days": 7
- }
+ },
+ "school_agents": [
+  {
+   "name": "Neha",
+   "email": "neha.shrivastava@gemsedu.in",
+   "campus": "GEMS Millennium School - Gurugram",
+   "school": "GMS Gurugram"
+  },
+  {
+   "name": "Shivani",
+   "email": "shivani.kush@gemsedu.in",
+   "campus": "GEMS Millennium School - Gurugram",
+   "school": "GMS Gurugram"
+  },
+  {
+   "name": "Meenal",
+   "email": "meenal.chadha@gemsedu.in",
+   "campus": "GEMS Millennium School - Indirapuram",
+   "school": "GMS Indirapuram"
+  },
+  {
+   "name": "Pooja",
+   "email": "pooja.khas@gemsedu.in",
+   "campus": "GEMS Millennium School - Indirapuram",
+   "school": "GMS Indirapuram"
+  },
+  {
+   "name": "Sonali",
+   "email": "sonali.prakash@gemsedu.in",
+   "campus": "GEMS Millennium School - Indirapuram",
+   "school": "GMS Indirapuram"
+  },
+  {
+   "name": "Harsha",
+   "email": "harsha.kukreja@gemsedu.in",
+   "campus": "GEMS Millennium School - Kalyan",
+   "school": "GMS Kalyan"
+  },
+  {
+   "name": "Pooja",
+   "email": "pooja.jadhav@gemsedu.in",
+   "campus": "GEMS Millennium School - Kalyan",
+   "school": "GMS Kalyan"
+  },
+  {
+   "name": "Shweta",
+   "email": "shweta.pednekar@gemsedu.in",
+   "campus": "GEMS Millennium School - Kalyan",
+   "school": "GMS Kalyan"
+  },
+  {
+   "name": "Ligi",
+   "email": "ligi.m@gemsedu.in",
+   "campus": "GEMS Millennium School - Kochi",
+   "school": "GMS Kochi"
+  },
+  {
+   "name": "Akanksha",
+   "email": "akanksha.verma@gemsedu.in",
+   "campus": "GEMS Millennium School - Varanasi",
+   "school": "GMS Varanasi"
+  },
+  {
+   "name": "Anuprita",
+   "email": "frontoffice.varanasi@gemsedu.in",
+   "campus": "GEMS Millennium School - Varanasi",
+   "school": "GMS Varanasi"
+  },
+  {
+   "name": "Pradeep",
+   "email": "admissions.varanasi@gemsedu.in",
+   "campus": "GEMS Millennium School - Varanasi",
+   "school": "GMS Varanasi"
+  },
+  {
+   "name": "Mansi",
+   "email": "mansi.sunil@gemsedu.in",
+   "campus": "GEMS Millennium School - Vikhroli",
+   "school": "GMS Vikhroli"
+  },
+  {
+   "name": "Eunice",
+   "email": "eunice.e@gemsedu.in",
+   "campus": "GEMS Modern Academy - Coimbatore",
+   "school": "GMA Coimbatore"
+  },
+  {
+   "name": "Preethi",
+   "email": "preethi.k@gemsedu.in",
+   "campus": "GEMS Modern Academy - Coimbatore",
+   "school": "GMA Coimbatore"
+  },
+  {
+   "name": "Ratheesh",
+   "email": "ratheesh.k@gemsedu.in",
+   "campus": "GEMS Modern Academy - Coimbatore",
+   "school": "GMA Coimbatore"
+  },
+  {
+   "name": "Soumya",
+   "email": "soumyaaley.s@gemsedu.in",
+   "campus": "GEMS Modern Academy - Kochi",
+   "school": "GMA Kochi"
+  },
+  {
+   "name": "Anjali",
+   "email": "anjali.bishnoi@gemsedu.in",
+   "campus": "GEMS School of Excellence - Jodhpur",
+   "school": "GSE Jodhpur"
+  },
+  {
+   "name": "Deepti",
+   "email": "deepti.daniel@gemsedu.in",
+   "campus": "GEMS School of Excellence - Jodhpur",
+   "school": "GSE Jodhpur"
+  },
+  {
+   "name": "Ankita",
+   "email": "ankita.singh@gemsedu.in",
+   "campus": "GEMS School of Excellence - Lucknow",
+   "school": "GSE Lucknow"
+  },
+  {
+   "name": "Hiba",
+   "email": "hiba.tehreem@gemsedu.in",
+   "campus": "GEMS School of Excellence - Lucknow",
+   "school": "GSE Lucknow"
+  },
+  {
+   "name": "Mamta",
+   "email": "mamta.bora@gemsedu.in",
+   "campus": "GEMS School of Excellence - Lucknow",
+   "school": "GSE Lucknow"
+  }
+ ]
 }

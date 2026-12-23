@@ -226,10 +226,10 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
 <div id="gate" hidden>
   <form class="signin" id="signin" autocomplete="on">
     <span class="logo"><img src="logo.png" alt="GEMS">GEMS Education</span>
-    <h1>Central Team Manager</h1>
-    <p>Turn central desk agents on or off for new enquiries.</p>
+    <h1>Central Team Manager · Auto dialler</h1>
+    <p>Counsellors: sign in with your official email and your school's password to open your auto dialler.</p>
     <div class="fields">
-      <input id="user" name="username" placeholder="Username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <input id="user" name="username" placeholder="Username or official email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
       <input id="pass" name="password" type="password" placeholder="Password" autocomplete="current-password" required>
     </div>
     <label class="keep"><input type="checkbox" id="keep" checked> Keep me signed in on this device</label>
@@ -240,7 +240,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
 
 <div id="app" hidden>
   <div class="top"><div class="wrap"><nav class="nav">
-    <span class="logo"><img src="logo.png" alt="GEMS">Central Team Manager</span>
+    <span class="logo" id="appTitle"><img src="logo.png" alt="GEMS"><span>Central Team Manager</span></span>
     <div class="who"><a class="link" href="../gems-team-productivity/">Dashboard</a><span class="name">Signed in as <b id="whoName"></b></span><button class="link" id="signout">Sign out</button></div>
   </nav></div></div>
   <div class="wrap" id="tabsWrap"><nav class="tabs" role="tablist">
@@ -283,14 +283,20 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
   const uidOf = async (name) => hex(await crypto.subtle.digest("SHA-256", enc("gems-productivity:" + name.trim().toLowerCase()))).slice(0, 32);
   const users = async () => (await fetch("../gems-team-productivity/users.json?t=" + Date.now(), { cache: "no-store" })).json();
-  // central counsellors (team.json): a counsellor login carries the hashed CRM user name of the counsellor it belongs to
-  const AGENTS = [{ name: "Arya", email: "arya.suresh@gemsedu.in" }];
+  // counsellors with a dialler (team.json: central desk "agents" + "school_agents", Jay 23 Dec): a counsellor login carries the
+  // hashed CRM user name of the counsellor it belongs to
+  let AGENTS = [{ name: "Arya", email: "arya.suresh@gemsedu.in" }];
+  const agentsReady = fetch("team.json?t=" + Date.now(), { cache: "no-store" }).then((r) => r.json()).then((t) => {
+    AGENTS = [...(t.agents || []).map((a) => ({ name: a.name, email: a.email })),
+      ...(t.school_agents || []).map((a) => ({ name: a.name, email: a.email, school: a.school, campus: a.campus }))];
+  }).catch(() => {});
   const personOf = async (email) => hex(await crypto.subtle.digest("SHA-256", enc("gems-productivity:person:" + email.split("@")[0].trim().toLowerCase()))).slice(0, 16);
   async function counsellorOf(u) {
     try {
       const r = await fetch("https://raw.githubusercontent.com/gemseducationindia/gems-team-productivity/main/logins.json?t=" + Date.now(), { cache: "no-store" });
       const e = (await r.json())[u];
       if (!e || e.campuses !== "counsellor" || !e.person) return null;
+      await agentsReady;
       for (const a of AGENTS) if (await personOf(a.email) === e.person) return a.email;
     } catch (err) {}
     return null;
@@ -567,7 +573,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     document.querySelectorAll(".wrap").forEach((w) => w.classList.toggle("wide", t !== "mgmt"));
     try { if (!ME.agent) localStorage.setItem("ctm-tab", t); } catch (e) {}
     if (t === "insights" && window.TeamInsights) window.TeamInsights.mount($("#insights"), { h, pk: ME.pk, u: ME.u, repo: REPO });
-    if (t === "dialler" && window.TeamDialler) window.TeamDialler.mount($("#dialler"), { h, me: { name: ME.name, agent: ME.agent, manager: !ME.agent },
+    if (t === "dialler" && window.TeamDialler) window.TeamDialler.mount($("#dialler"), { h, me: { name: ME.name, agent: ME.agent, manager: !ME.agent, admin: ME.admin },
       agents: AGENTS, canSend: !!TOKEN, read: readDialler, dispatch: dialCmd, runOf: dialRun, pk: ME.pk, u: ME.u });
   }
   $("#tabMgmt").onclick = () => showTab("mgmt");
@@ -578,7 +584,10 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     $("#gate").hidden = true; $("#app").hidden = false;
     let t = "mgmt"; try { t = localStorage.getItem("ctm-tab") || "mgmt"; } catch (e) {}
     $("#whoName").textContent = ME.name;
-    if (ME.agent) { $("#tabsWrap").hidden = true; showTab("dialler"); return; }   // a counsellor: only her own dialler
+    if (ME.agent) {   // a counsellor (central or school): only her own dialler
+      $("#appTitle span").textContent = "Auto dialler"; document.title = "Auto dialler";
+      $("#tabsWrap").hidden = true; await agentsReady; showTab("dialler"); return;
+    }
     showTab(t);
     try { S.st = await readStatus(); } catch (e) {}
     render();
