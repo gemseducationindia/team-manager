@@ -1,6 +1,7 @@
 // Auto dialler tab of the Central Team Manager. Reads the engine's live status (dialler-status branch, status.json, written by
-// dialler.py) and sends Start / Stop / call outcome as "Auto dialler command" runs (dialler-cmd.yml). Managers and admins see
-// every counsellor; a counsellor login sees only her own dialler.
+// dialler.py) and sends Start / Stop / call outcome as "Auto dialler command" runs (dialler-cmd.yml). A counsellor login (central
+// desk or school, signed in with her official email) sees only her own dialler. Central Team Manager logins see the central desk;
+// admins also pick a school (school counsellors, Jay 23 Dec).
 // Lead card: the engine puts the dialled lead's details in status.json encrypted for the logins that may see them; the page
 // opens it with the signed-in login's private key. "Save to CRM" encrypts the form to the dialler's log key and starts a
 // "log" command run, which writes the call log outcome, intent, note, next contact and task to the CRM.
@@ -17,7 +18,7 @@
     on_call: ["Paused while you are on a call", "wait"], wrap_up: ["Short break after your call", "wait"],
     outcome: ["Waiting for the outcome of your last call", "askst"], outside_hours: ["Outside calling hours", "wait"],
     paused_missed: ["Paused: you didn't answer 2 calls. Press Start when you are ready", "bad"], list_done: ["Nothing left to call right now", "wait"],
-    engine_stopped: ["Sleeping. Press Start to wake it", "wait"], starting: ["Starting…", "wait"],
+    engine_stopped: ["Sleeping. Press Start to wake it", "wait"], not_set_up: ["Calling isn't set up for you yet. Ask the CRM desk (Senthil) to check your telephony agent", "bad"], starting: ["Starting…", "wait"],
   };
   const OUT = [["spoke", "Spoke to parent"], ["callback", "Call back later"], ["followup", "Asked for follow-up"], ["wrong", "Wrong number"], ["nopick", "Did not pick up"]];
   const CONN = new Set(["spoke", "callback", "followup"]);
@@ -34,7 +35,7 @@
   // the status a call leads to: a connected call moves a New lead to Contacted, unless she picked a status herself
   const autoStatus = (f, L) => { if (!f.statusSet) f.status = L.status === "New" && CONN.has(f.outcome) ? "Contacted" : L.status || "New"; };
   const RES = { answered: "Answered", no_answer: "Not answered", you_missed: "You missed it" };
-  let h, C = null, EL = null, ST = null, ERR = null, timer = null, PEND = {}, INTENT = {}, SEL = {};
+  let h, C = null, EL = null, ST = null, ERR = null, timer = null, PEND = {}, INTENT = {}, SEL = {}, GROUP = "Central desk";
   const CARDS = {};          // card.c -> opened lead card (or null if this login has no key for it)
   const FORM = {};           // agent email -> {sid, outcome, intent, next, note, task, due}
   const SAVE = {};           // call sid -> {state: saving|saved|failed, req, t, msg}
@@ -273,6 +274,16 @@
     if (ST && ST.errors && ST.errors.length && C.me.manager) parts.push(h("div", { class: "banner warn" }, "Recent problems: " + ST.errors.slice(0, 3).join(" · ")));
     let agents = (ST && ST.agents) || C.agents.map((a) => ({ name: a.name, email: a.email, on: false, list: "dnp" }));
     if (C.me.agent) agents = agents.filter((a) => a.email === C.me.agent);
+    else {   // managers: the central desk; admins: the central desk or one school at a time
+      const grp = (a) => a.school || (C.agents.find((x) => x.email === a.email) || {}).school || "Central desk";
+      const groups = [...new Set(agents.map(grp))];
+      if (!C.me.admin || !groups.includes(GROUP)) GROUP = "Central desk";
+      if (C.me.admin && groups.length > 1) parts.push(h("div", { class: "seg-ctl", style: "flex-wrap:wrap;margin-bottom:12px" }, groups.map((g) => {
+        const n = agents.filter((a) => grp(a) === g && a.on).length;
+        return h("button", { class: g === GROUP ? "on" : "", onclick: () => { GROUP = g; draw(); } }, g + (n ? ` (${n} on)` : ""));
+      })));
+      agents = agents.filter((a) => grp(a) === GROUP);
+    }
     if (!agents.length) parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, "No dialler for this login.")));
     else {
       const panels = agents.filter((a) => a.card && (a.on || a.lead)).map(leadPanel);

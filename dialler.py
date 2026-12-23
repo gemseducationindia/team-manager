@@ -1,4 +1,5 @@
-"""Auto dialler for the central desk: one call at a time per counsellor, paced by the counsellor.
+"""Auto dialler for the central desk and the school counsellors (Jay, 23 Dec: team.json "school_agents"): one call at a time
+per counsellor, paced by the counsellor. Each signs in with her official email and her school's password and sees only her own dialler.
 
     python dialler.py lists            # read only: today's lists per counsellor (DNP / never connected / fresh / one dial DNP), with counts
     python dialler.py run              # the engine (Actions: .github/workflows/dialler.yml). DRY=1 = no calls, no CRM writes
@@ -49,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(HERE, "team.json")))
 D = CFG["dialler"]
-AGENTS = CFG["agents"]
+AGENTS = CFG["agents"] + CFG.get("school_agents", [])   # central desk first, then school counsellors (dialler only, never round robin)
 CRM = "https://gemseducation.m.frappe.cloud"
 EXO1 = "https://api.in.exotel.com/v1/Accounts/gemsedu2m"
 EXO2 = "https://ccm-api.in.exotel.com/v2/accounts/gemsedu2m"
@@ -337,6 +338,28 @@ LOGINS_URL = "https://raw.githubusercontent.com/gemseducationindia/gems-team-pro
 CARD_FIELDS = ["name", "lead_name", "first_name", "last_name", "student_name", "territory", "grade_applied", "academic_year", "curriculum",
                "status", "intent", "last_call_outcome", "last_attempt_at", "calls_made", "calls_connected", "visit_state", "next_visit_on",
                "next_contact_date", "source", "utm_campaign", "current_school", "sibling_in_school", "creation", "desk"]
+def enrich_agents():
+    """School counsellors (team.json "school_agents") carry no phone numbers in this public repo: their own phone and calling
+    number come from the CRM Telephony Agent, their Exotel user id from Exotel's Users API (matched by email)."""
+    need = [a for a in AGENTS if not a.get("phone")]
+    if not need: return
+    tel = {t["user"]: t for t in crm_list("CRM Telephony Agent", ["user", "mobile_no", "exotel_number"], [])}
+    users, off = {}, 0
+    while True:
+        page = http("GET", f"{EXO2}/users?fields=devices&offset={off}", auth=exo_auth)["response"]
+        page = [x.get("data", x) for x in page] if isinstance(page, list) else page.get("data", [])
+        for x in page: users[str(x.get("email", "")).lower()] = x.get("id")
+        if len(page) < 20: break
+        off += 20
+    for a in need:
+        t = tel.get(a["email"]) or {}
+        n = last10(t.get("mobile_no"))
+        a["phone"] = "0" + n if n else ""
+        a["caller_id"] = t.get("exotel_number") or ""
+        a["exotel_user"] = users.get(a["email"].lower())
+        if not (a["phone"] and a["caller_id"] and a["exotel_user"]): log("no dialler setup for", a["name"], a["email"])
+
+
 b64e = lambda b: base64.b64encode(b).decode()
 person_of = lambda email: hashlib.sha256(("gems-productivity:person:" + email.split("@")[0].strip().lower()).encode()).hexdigest()[:16]
 
@@ -581,6 +604,8 @@ class Agent:
 def run():
     t0 = time.time()
     me = int(os.environ.get("GITHUB_RUN_ID", "0") or 0)
+    try: enrich_agents()
+    except Exception as e: log("school counsellor setup", str(e)[:150])
     A = {a["email"]: Agent(a) for a in AGENTS}
     engine_calls = {}               # number -> [(time, connected)] made by this run, so limits hold before the CRM catches up
     dialling = set()                # numbers on a live call (a duplicate owned by two counsellors is not called twice)
@@ -689,6 +714,7 @@ def run():
                 else:
                     ag.state = "calling"; continue
             if not ag.on: ag.state = "off"; continue
+            if not (a.get("phone") and a.get("caller_id") and a.get("exotel_user")): ag.state = "not_set_up"; continue
             if ag.paused: ag.state = "paused_missed"; continue
             if not in_window(t): ag.state = "outside_hours"; continue
             if ag.wait and t.isoformat() < ag.wait["until"]: ag.state = "outcome"; continue
@@ -721,7 +747,7 @@ def run():
         for ag in A.values():
             L = (lists or {}).get(ag.a["email"], {})
             q = L.get(ag.list, [])
-            st["agents"].append({"name": ag.a["name"], "email": ag.a["email"], "on": ag.on, "list": ag.list, "state": ag.state, "since": ag.since, "by": ag.by,
+            st["agents"].append({"name": ag.a["name"], "email": ag.a["email"], "school": ag.a.get("school") or "Central desk", "on": ag.on, "list": ag.list, "state": ag.state, "since": ag.since, "by": ag.by,
                                  "req": ag.last_req, "lead": ag.cur["lead"] if ag.cur else None, "sid": ag.cur["sid"] if ag.cur else None, "card": ag.card, "wait": ag.wait, "today": ag.today, "recent": ag.recent[:8],
                                  "counts": L.get("counts", {}), "next": [e["lead"] for e in q if e["state"] == "ready"][:5]})
         body = json.dumps({k: v for k, v in st.items() if k != "updated"}, sort_keys=True, default=str)
@@ -756,6 +782,7 @@ def kick():
 
 
 def show_lists():
+    enrich_agents()
     L = build_lists()
     for a in AGENTS:
         c = L[a["email"]]["counts"]
