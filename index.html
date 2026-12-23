@@ -127,6 +127,10 @@ table.sc th, table.sc td { padding: 8px 12px; border-bottom: 1px solid var(--lin
 table.sc th { font-weight: 600; font-size: 13px; color: var(--ink-2); background: var(--soft); }
 table.sc th:first-child, table.sc td.ml { text-align: left; white-space: normal; color: var(--ink-2); }
 table.sc tr:last-child td { border-bottom: 0; }
+table.utable { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.utable th, table.utable td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+table.utable th { font-weight: 600; font-size: 13px; color: var(--ink-2); background: var(--soft); white-space: nowrap; }
+table.utable tbody tr { cursor: pointer; } table.utable tr.sel td { background: var(--soft); }
 table.sc td.tm, table.sc th.tm { color: var(--muted); border-left: 1px solid var(--line); }
 table.sc td.best { color: var(--ok); font-weight: 600; background: var(--ok-tint); }
 table.sc td.worst { color: var(--warn); font-weight: 600; background: var(--warn-tint); }
@@ -247,14 +251,17 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     <button class="tab on" id="tabMgmt" role="tab">User Management</button>
     <button class="tab" id="tabIns" role="tab">User Insights</button>
     <button class="tab" id="tabDial" role="tab">Auto dialler</button>
+    <button class="tab" id="tabUse" role="tab" hidden>Dialler usage</button>
   </nav></div>
   <main class="wrap" id="page"></main>
   <main class="wrap" id="insights" hidden></main>
   <main class="wrap" id="dialler" hidden></main>
+  <main class="wrap" id="usage" hidden></main>
 </div>
 
 <script src="insights.js"></script>
 <script src="dialler.js"></script>
+<script src="usage.js"></script>
 <script>
 (() => {
   "use strict";
@@ -340,12 +347,15 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
       SESS = { u, k: toB64(raw) };
       if ($("#keep").checked) store.set(SESS);
       $("#pass").value = "";
-      boot();
+      boot(true);
     } catch (err) {
       $("#err").textContent = "That username and password didn't match. Check them and try again.";
     } finally { $("#go").disabled = false; $("#go").textContent = "Sign in"; }
   });
-  $("#signout").onclick = () => { store.clear(); location.reload(); };
+  $("#signout").onclick = () => {
+    try { if (window.DiallerUsage) { window.DiallerUsage.track("out"); window.DiallerUsage.flush(true); } } catch (e) {}
+    store.clear(); setTimeout(() => location.reload(), 600);
+  };
   (async () => {
     const s = store.get();
     if (s && s.u && s.k) {
@@ -568,10 +578,12 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   }
   function showTab(t) {
     if (ME.agent) t = "dialler";
-    const tabs = { mgmt: ["#tabMgmt", "#page"], insights: ["#tabIns", "#insights"], dialler: ["#tabDial", "#dialler"] };
+    if (t === "usage" && !ME.admin) t = "dialler";
+    const tabs = { mgmt: ["#tabMgmt", "#page"], insights: ["#tabIns", "#insights"], dialler: ["#tabDial", "#dialler"], usage: ["#tabUse", "#usage"] };
     for (const [k, [b, m]] of Object.entries(tabs)) { $(b).classList.toggle("on", k === t); $(m).hidden = k !== t; }
     document.querySelectorAll(".wrap").forEach((w) => w.classList.toggle("wide", t !== "mgmt"));
     try { if (!ME.agent) localStorage.setItem("ctm-tab", t); } catch (e) {}
+    if (t === "usage" && window.DiallerUsage) window.DiallerUsage.view($("#usage"), { h, pk: ME.pk, u: ME.u, repo: REPO, agents: AGENTS });
     if (t === "insights" && window.TeamInsights) window.TeamInsights.mount($("#insights"), { h, pk: ME.pk, u: ME.u, repo: REPO });
     if (t === "dialler" && window.TeamDialler) window.TeamDialler.mount($("#dialler"), { h, me: { name: ME.name, agent: ME.agent, manager: !ME.agent, admin: ME.admin },
       agents: AGENTS, canSend: !!TOKEN, read: readDialler, dispatch: dialCmd, runOf: dialRun, pk: ME.pk, u: ME.u });
@@ -579,9 +591,19 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   $("#tabMgmt").onclick = () => showTab("mgmt");
   $("#tabIns").onclick = () => showTab("insights");
   $("#tabDial").onclick = () => showTab("dialler");
+  $("#tabUse").onclick = () => showTab("usage");
 
-  async function boot() {
+  // usage log (usage.js): sign-ins, activity, Start/Pause/saves with IP and place, readable by admins only
+  let LOGKEY = null;
+  function track(signedIn) {
+    if (!window.DiallerUsage) return;
+    window.DiallerUsage.start({ u: ME.u, repo: REPO, token: () => TOKEN, name: () => ME.name, agent: () => ME.agent,
+      logkey: async () => LOGKEY || (LOGKEY = ((await readDialler()) || {}).logkey || null) }, signedIn);
+  }
+  async function boot(signedIn) {
     $("#gate").hidden = true; $("#app").hidden = false;
+    track(!!signedIn);
+    $("#tabUse").hidden = !ME.admin;
     let t = "mgmt"; try { t = localStorage.getItem("ctm-tab") || "mgmt"; } catch (e) {}
     $("#whoName").textContent = ME.name;
     if (ME.agent) {   // a counsellor (central or school): only her own dialler

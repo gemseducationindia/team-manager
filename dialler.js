@@ -123,7 +123,15 @@
     draw();
     const inputs = { agent, cmd, arg: arg || "", req, by: C.me.name.replace(/\|/g, " ").slice(0, 60) };
     if (data) inputs.data = data;
-    try { await C.dispatch(inputs); }
+    try {
+      await C.dispatch(inputs);
+      if (window.DiallerUsage) {   // usage log for admins (usage.js)
+        const who = agent === C.me.agent ? "" : " for " + ((((ST && ST.agents) || []).find((x) => x.email === agent) || {}).name || agent);
+        const L = { ...LISTS, ...SCHOOL_LISTS };
+        if (cmd === "start" || cmd === "stop") window.DiallerUsage.track(cmd === "start" ? "start" : "pause", ((L[arg] || [arg])[0] || "") + who);
+        else window.DiallerUsage.track(cmd === "log" ? "saved" : "outcome", (OUTLBL[String(arg).split(":")[1]] || "") + who);
+      }
+    }
     catch (e) { delete PEND[agent]; ERR = e.message; draw(); throw e; }
     draw();
     return req;

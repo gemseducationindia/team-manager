@@ -464,6 +464,50 @@ def open_log(data):
     return json.loads(AESGCM(shared).decrypt(raw[:12], raw[12:], None))
 
 
+# ---------------------------------------------------------------- usage log (dialler-usage.yml, Jay 23 Dec: admins only)
+USAGE_BRANCH = "dialler-usage"
+
+
+def usage():
+    """Sign-ins, visits, activity and dialler actions sent by the page (sealed to the log key), with IP and rough place.
+    Each event is appended as one line to usage/<YYYY-MM>.jsonl on the dialler-usage branch, sealed to the ADMIN logins only
+    (logins.json "admin"), so nobody else can read who did what or from where."""
+    f = open_log(os.environ.get("DIALLER_DATA", ""))
+    u = re.sub(r"[^0-9a-f]", "", os.environ.get("DIALLER_U", ""))[:16]
+    if not u or f.get("u") != u: sys.exit("login mismatch")
+    L = json.loads(urllib.request.urlopen(LOGINS_URL + "?t=" + str(int(time.time())), timeout=30).read())
+    if not any(k[:16] == u for k in L): sys.exit("unknown login")
+    admins = {k[:16]: e["pub"] for k, e in L.items() if e.get("admin") and e.get("pub")}
+    if not admins: sys.exit("no admin logins")
+    clean = lambda x, n: re.sub(r"[\x00-\x1f]", " ", str(x or ""))[:n]
+    lines = {}
+    for ev in (f.get("ev") or [])[:200]:
+        at = clean(ev.get("at"), 30)
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T[\d:.]+Z?", at): continue
+        rec = {"at": at, "u": u, "name": clean(f.get("name"), 80), "agent": clean(f.get("agent"), 80), "e": clean(ev.get("e"), 20),
+               "r": clean(ev.get("r"), 120), "ip": clean(ev.get("ip"), 45), "loc": clean(ev.get("loc"), 80), "ua": clean(f.get("ua"), 60)}
+        lines.setdefault(at[:7], []).append(json.dumps(seal(rec, admins), separators=(",", ":")))
+    if not lines: print("no events"); return
+    if DRY or not GH:
+        print("DRY usage", {m: len(v) for m, v in lines.items()}); return
+    url = f"https://x-access-token:{GH}@github.com/{REPO}.git"
+    for i in range(6):
+        d = tempfile.mkdtemp()
+        have = subprocess.run(["git", "clone", "-q", "--depth", "1", "-b", USAGE_BRANCH, url, d]).returncode == 0
+        if not have:
+            subprocess.run(["git", "init", "-q", "-b", USAGE_BRANCH], cwd=d, check=True)
+        os.makedirs(os.path.join(d, "usage"), exist_ok=True)
+        for m, ls in lines.items():
+            with open(os.path.join(d, "usage", m + ".jsonl"), "a") as fh: fh.write("\n".join(ls) + "\n")
+        subprocess.run(["git", "add", "usage"], cwd=d, check=True)
+        subprocess.run(["git", "-c", "user.name=GEMS Auto dialler", "-c", "user.email=gemseducationindia@users.noreply.github.com",
+                        "commit", "-q", "-m", "Dialler usage"], cwd=d, check=True)
+        if subprocess.run(["git", "push", "-q", url, "HEAD:" + USAGE_BRANCH], cwd=d).returncode == 0:
+            print("saved", sum(len(v) for v in lines.values()), "events"); return
+        time.sleep(2 + 3 * i)   # someone else appended at the same moment: start again from the new head
+    sys.exit("usage push failed")
+
+
 # ---------------------------------------------------------------- save a call logged on the page (dialler-cmd.yml, cmd "log")
 def save():
     inp_agent = os.environ.get("DIALLER_AGENT", "")
@@ -840,4 +884,5 @@ if __name__ == "__main__":
     elif cmd == "run": run()
     elif cmd == "kick": kick()
     elif cmd == "save": save()
+    elif cmd == "usage": usage()
     else: sys.exit(__doc__)
