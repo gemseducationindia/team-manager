@@ -1,0 +1,1097 @@
+{
+ "updated": "2026-12-26T19:20:19+05:30",
+ "run": 51936183110,
+ "window": "00:00-24:00",
+ "in_window": true,
+ "dry": false,
+ "errors": [],
+ "logkey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwTwwPLQoj9DI+ailf6xWvmZMpAwEQM77t48vfYpzRStyNNd6pYs8yJrgV9lJ2s0i6MqU5yBATvEP1U14Tzz7bA==",
+ "agents": [
+  {
+   "name": "Arya",
+   "email": "arya.suresh@gemsedu.in",
+   "school": "Central desk",
+   "on": false,
+   "list": "fresh",
+   "state": "off",
+   "since": "2026-12-26T11:35:45Z",
+   "by": "Arya",
+   "req": "my4cfbn73c5y9",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "dnp": {
+     "total": 121,
+     "later": 12,
+     "ready": 109
+    },
+    "never": {
+     "total": 158,
+     "ready": 146,
+     "later": 12
+    },
+    "fresh": {
+     "total": 48,
+     "ready": 48
+    },
+    "one": {
+     "total": 81,
+     "later": 11,
+     "ready": 70
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-10739",
+    "CRM-LEAD-2026-10738",
+    "CRM-LEAD-2026-10736",
+    "CRM-LEAD-2026-10735",
+    "CRM-LEAD-2026-10733"
+   ]
+  },
+  {
+   "name": "Neha",
+   "email": "neha.shrivastava@gemsedu.in",
+   "school": "GMS Gurugram",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 4,
+     "ready": 4
+    },
+    "never4": {
+     "total": 24,
+     "ready": 24
+    },
+    "interacted": {
+     "total": 46,
+     "ready": 46
+    },
+    "visit": {
+     "total": 28,
+     "ready": 28
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-09343",
+    "CRM-LEAD-2026-09086",
+    "CRM-LEAD-2026-09072",
+    "CRM-LEAD-2026-08523"
+   ]
+  },
+  {
+   "name": "Shivani",
+   "email": "shivani.kush@gemsedu.in",
+   "school": "GMS Gurugram",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 1,
+     "ready": 1
+    },
+    "never4": {
+     "total": 22,
+     "ready": 22
+    },
+    "interacted": {
+     "total": 57,
+     "ready": 56,
+     "done_today": 1
+    },
+    "visit": {
+     "total": 8,
+     "ready": 7,
+     "resting": 1
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-10687"
+   ]
+  },
+  {
+   "name": "Meenal",
+   "email": "meenal.chadha@gemsedu.in",
+   "school": "GMS Indirapuram",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 0
+    },
+    "never4": {
+     "total": 38,
+     "later": 9,
+     "done_today": 2,
+     "ready": 27
+    },
+    "interacted": {
+     "total": 207,
+     "later": 2,
+     "done_today": 2,
+     "ready": 202,
+     "resting": 1
+    },
+    "visit": {
+     "total": 59,
+     "ready": 46,
+     "done_today": 7,
+     "later": 6
+    }
+   },
+   "next": []
+  },
+  {
+   "name": "Pooja",
+   "email": "pooja.khas@gemsedu.in",
+   "school": "GMS Indirapuram",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 0
+    },
+    "never4": {
+     "total": 89,
+     "ready": 88,
+     "done_today": 1
+    },
+    "interacted": {
+     "total": 172,
+     "ready": 169,
+     "done_today": 2,
+     "later": 1
+    },
+    "visit": {
+     "total": 147,
+     "ready": 145,
+     "done_today": 2
+    }
+   },
+   "next": []
+  },
+  {
+   "name": "Sonali",
+   "email": "sonali.prakash@gemsedu.in",
+   "school": "GMS Indirapuram",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 20,
+     "ready": 20
+    },
+    "never4": {
+     "total": 119,
+     "ready": 118,
+     "later": 1
+    },
+    "interacted": {
+     "total": 145,
+     "ready": 142,
+     "done_today": 3
+    },
+    "visit": {
+     "total": 31,
+     "ready": 27,
+     "done_today": 2,
+     "later": 2
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-09913",
+    "CRM-LEAD-2026-09906",
+    "CRM-LEAD-2026-09597",
+    "CRM-LEAD-2026-09584",
+    "CRM-LEAD-2026-09576"
+   ]
+  },
+  {
+   "name": "Harsha",
+   "email": "harsha.kukreja@gemsedu.in",
+   "school": "GMS Kalyan",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 0
+    },
+    "never4": {
+     "total": 0
+    },
+    "interacted": {
+     "total": 0
+    },
+    "visit": {
+     "total": 0
+    }
+   },
+   "next": []
+  },
+  {
+   "name": "Pooja",
+   "email": "pooja.jadhav@gemsedu.in",
+   "school": "GMS Kalyan",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 3,
+     "ready": 3
+    },
+    "never4": {
+     "total": 22,
+     "ready": 19,
+     "resting": 3
+    },
+    "interacted": {
+     "total": 65,
+     "ready": 64,
+     "resting": 1
+    },
+    "visit": {
+     "total": 16,
+     "ready": 16
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-10740",
+    "CRM-LEAD-2026-10732",
+    "CRM-LEAD-2026-10723"
+   ]
+  },
+  {
+   "name": "Shweta",
+   "email": "shweta.pednekar@gemsedu.in",
+   "school": "GMS Kalyan",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 2,
+     "ready": 2
+    },
+    "never4": {
+     "total": 57,
+     "ready": 56,
+     "done_today": 1
+    },
+    "interacted": {
+     "total": 147,
+     "ready": 138,
+     "resting": 9
+    },
+    "visit": {
+     "total": 15,
+     "done_today": 2,
+     "ready": 11,
+     "later": 1,
+     "resting": 1
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-10734",
+    "CRM-LEAD-2026-10731"
+   ]
+  },
+  {
+   "name": "Ligi",
+   "email": "ligi.m@gemsedu.in",
+   "school": "GMS Kochi",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 11,
+     "ready": 11
+    },
+    "never4": {
+     "total": 65,
+     "ready": 65
+    },
+    "interacted": {
+     "total": 101,
+     "ready": 101
+    },
+    "visit": {
+     "total": 27,
+     "ready": 27
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-10685",
+    "CRM-LEAD-2026-10664",
+    "CRM-LEAD-2026-10602",
+    "CRM-LEAD-2026-10542",
+    "CRM-LEAD-2026-10433"
+   ]
+  },
+  {
+   "name": "Akanksha",
+   "email": "akanksha.verma@gemsedu.in",
+   "school": "GMS Varanasi",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 22,
+     "ready": 22
+    },
+    "never4": {
+     "total": 47,
+     "ready": 47
+    },
+    "interacted": {
+     "total": 27,
+     "ready": 27
+    },
+    "visit": {
+     "total": 7,
+     "ready": 7
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-09932",
+    "CRM-LEAD-2026-09914",
+    "CRM-LEAD-2026-09710",
+    "CRM-LEAD-2026-09692",
+    "CRM-LEAD-2026-09668"
+   ]
+  },
+  {
+   "name": "Anuprita",
+   "email": "frontoffice.varanasi@gemsedu.in",
+   "school": "GMS Varanasi",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 12,
+     "ready": 12
+    },
+    "never4": {
+     "total": 99,
+     "ready": 99
+    },
+    "interacted": {
+     "total": 79,
+     "done_today": 2,
+     "ready": 77
+    },
+    "visit": {
+     "total": 50,
+     "ready": 50
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-09923",
+    "CRM-LEAD-2026-09661",
+    "CRM-LEAD-2026-09138",
+    "CRM-LEAD-2026-09101",
+    "CRM-LEAD-2026-09076"
+   ]
+  },
+  {
+   "name": "Pradeep",
+   "email": "admissions.varanasi@gemsedu.in",
+   "school": "GMS Varanasi",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 24,
+     "ready": 24
+    },
+    "never4": {
+     "total": 117,
+     "ready": 117
+    },
+    "interacted": {
+     "total": 69,
+     "ready": 69
+    },
+    "visit": {
+     "total": 58,
+     "ready": 58
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-09930",
+    "CRM-LEAD-2026-09887",
+    "CRM-LEAD-2026-09865",
+    "CRM-LEAD-2026-09706",
+    "CRM-LEAD-2026-09689"
+   ]
+  },
+  {
+   "name": "Mansi",
+   "email": "mansi.sunil@gemsedu.in",
+   "school": "GMS Vikhroli",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 0
+    },
+    "never4": {
+     "total": 249,
+     "ready": 239,
+     "done_today": 2,
+     "later": 6,
+     "resting": 2
+    },
+    "interacted": {
+     "total": 370,
+     "later": 5,
+     "ready": 358,
+     "done_today": 4,
+     "resting": 3
+    },
+    "visit": {
+     "total": 10,
+     "later": 1,
+     "ready": 9
+    }
+   },
+   "next": []
+  },
+  {
+   "name": "Eunice",
+   "email": "eunice.e@gemsedu.in",
+   "school": "GMA Coimbatore",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 0
+    },
+    "never4": {
+     "total": 173,
+     "ready": 173
+    },
+    "interacted": {
+     "total": 317,
+     "ready": 309,
+     "resting": 7,
+     "done_today": 1
+    },
+    "visit": {
+     "total": 86,
+     "ready": 83,
+     "done_today": 3
+    }
+   },
+   "next": []
+  },
+  {
+   "name": "Preethi",
+   "email": "preethi.k@gemsedu.in",
+   "school": "GMA Coimbatore",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 0
+    },
+    "never4": {
+     "total": 62,
+     "ready": 62
+    },
+    "interacted": {
+     "total": 200,
+     "ready": 198,
+     "done_today": 2
+    },
+    "visit": {
+     "total": 21,
+     "ready": 20,
+     "done_today": 1
+    }
+   },
+   "next": []
+  },
+  {
+   "name": "Ratheesh",
+   "email": "ratheesh.k@gemsedu.in",
+   "school": "GMA Coimbatore",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 0
+    },
+    "never4": {
+     "total": 1,
+     "ready": 1
+    },
+    "interacted": {
+     "total": 14,
+     "ready": 14
+    },
+    "visit": {
+     "total": 30,
+     "ready": 30
+    }
+   },
+   "next": []
+  },
+  {
+   "name": "Soumya",
+   "email": "soumyaaley.s@gemsedu.in",
+   "school": "GMA Kochi",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 32,
+     "ready": 32
+    },
+    "never4": {
+     "total": 113,
+     "later": 1,
+     "ready": 112
+    },
+    "interacted": {
+     "total": 109,
+     "later": 18,
+     "done_today": 1,
+     "ready": 90
+    },
+    "visit": {
+     "total": 2,
+     "ready": 2
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-10675",
+    "CRM-LEAD-2026-10467",
+    "CRM-LEAD-2026-10460",
+    "CRM-LEAD-2026-10402",
+    "CRM-LEAD-2026-10384"
+   ]
+  },
+  {
+   "name": "Anjali",
+   "email": "anjali.bishnoi@gemsedu.in",
+   "school": "GSE Jodhpur",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 1,
+     "ready": 1
+    },
+    "never4": {
+     "total": 23,
+     "ready": 18,
+     "later": 5
+    },
+    "interacted": {
+     "total": 78,
+     "ready": 70,
+     "later": 6,
+     "done_today": 1,
+     "resting": 1
+    },
+    "visit": {
+     "total": 8,
+     "ready": 7,
+     "done_today": 1
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-10741"
+   ]
+  },
+  {
+   "name": "Deepti",
+   "email": "deepti.daniel@gemsedu.in",
+   "school": "GSE Jodhpur",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 8,
+     "ready": 8
+    },
+    "never4": {
+     "total": 35,
+     "ready": 35
+    },
+    "interacted": {
+     "total": 66,
+     "ready": 66
+    },
+    "visit": {
+     "total": 6,
+     "ready": 6
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-10710",
+    "CRM-LEAD-2026-10626",
+    "CRM-LEAD-2026-10591",
+    "CRM-LEAD-2026-10580",
+    "CRM-LEAD-2026-09323"
+   ]
+  },
+  {
+   "name": "Ankita",
+   "email": "ankita.singh@gemsedu.in",
+   "school": "GSE Lucknow",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 0
+    },
+    "never4": {
+     "total": 36,
+     "ready": 34,
+     "done_today": 2
+    },
+    "interacted": {
+     "total": 84,
+     "ready": 81,
+     "done_today": 3
+    },
+    "visit": {
+     "total": 18,
+     "ready": 9,
+     "resting": 2,
+     "done_today": 7
+    }
+   },
+   "next": []
+  },
+  {
+   "name": "Hiba",
+   "email": "hiba.tehreem@gemsedu.in",
+   "school": "GSE Lucknow",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 0
+    },
+    "never4": {
+     "total": 36,
+     "ready": 35,
+     "done_today": 1
+    },
+    "interacted": {
+     "total": 99,
+     "ready": 94,
+     "resting": 2,
+     "done_today": 3
+    },
+    "visit": {
+     "total": 12,
+     "ready": 11,
+     "done_today": 1
+    }
+   },
+   "next": []
+  },
+  {
+   "name": "Mamta",
+   "email": "mamta.bora@gemsedu.in",
+   "school": "GSE Lucknow",
+   "on": false,
+   "list": "untouched",
+   "state": "off",
+   "since": null,
+   "by": "",
+   "req": "",
+   "lead": null,
+   "sid": null,
+   "card": null,
+   "wait": null,
+   "today": {
+    "date": "2026-12-26",
+    "dialled": 0,
+    "answered": 0,
+    "talk": 0,
+    "missed": 0
+   },
+   "recent": [],
+   "counts": {
+    "untouched": {
+     "total": 11,
+     "ready": 11
+    },
+    "never4": {
+     "total": 43,
+     "ready": 41,
+     "done_today": 1,
+     "resting": 1
+    },
+    "interacted": {
+     "total": 73,
+     "done_today": 1,
+     "ready": 70,
+     "resting": 2
+    },
+    "visit": {
+     "total": 16,
+     "ready": 13,
+     "done_today": 3
+    }
+   },
+   "next": [
+    "CRM-LEAD-2026-10737",
+    "CRM-LEAD-2026-09662",
+    "CRM-LEAD-2026-09651",
+    "CRM-LEAD-2026-09648",
+    "CRM-LEAD-2026-09637"
+   ]
+  }
+ ],
+ "stopped": true
+}
