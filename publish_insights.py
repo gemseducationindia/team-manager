@@ -1,4 +1,5 @@
-"""Encrypt insights.json once for each login that may open the Central Team Manager (admins and Central Team Managers).
+"""Encrypt insights.json once for each login that may open the Central Team Manager: admins get every group (central desk +
+each school), Central Team Managers the central desk only.
 
     python publish_insights.py insights.json logins.json out_dir
 
@@ -11,12 +12,29 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+
+
+def central_only(D):
+    """The same insights with only the central desk in them (people re-numbered), for manager logins: like the auto dialler,
+    managers see the central desk and only admins see the schools (Jay 28 Dec)."""
+    keep = [i for i, p in enumerate(D["people"]) if p.get("g", "Central desk") == "Central desk"]
+    new = {old: j for j, old in enumerate(keep)}
+    E = dict(D, people=[D["people"][i] for i in keep], hyg=[D["hyg"][i] for i in keep])
+    for k in ("days", "audits", "bookings"):
+        E[k] = [dict(r, a=new[r["a"]]) for r in D[k] if r["a"] in new]
+    E["funnel"] = [[r[0], new[r[1]]] + r[2:] for r in D["funnel"] if r[1] in new]
+    return E
+
+
 src, logins, out = sys.argv[1], json.load(open(sys.argv[2])), sys.argv[3]
 os.makedirs(out, exist_ok=True)
-blob = gzip.compress(open(src, "rb").read(), mtime=0)
+D = json.load(open(src))
+blobs = {"all": gzip.compress(json.dumps(D, separators=(",", ":")).encode(), mtime=0),
+         "central": gzip.compress(json.dumps(central_only(D), separators=(",", ":")).encode(), mtime=0)}
 n = 0
 for u, e in logins.items():
     if not (e.get("admin") or e.get("manager")): continue
+    blob = blobs["all" if e.get("admin") else "central"]
     k, iv = secrets.token_bytes(32), secrets.token_bytes(12)
     pub = serialization.load_der_public_key(base64.b64decode(e["pub"]))
     wrapped = pub.encrypt(k, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
