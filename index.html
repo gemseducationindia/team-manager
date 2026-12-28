@@ -309,6 +309,8 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     return null;
   }
   const OAEP = { name: "RSA-OAEP", hash: "SHA-256" };
+  // view-only logins (Jay 28 Dec): User Insights only, every campus. Login ids as in publish_insights.py VIEWERS ("Corporate")
+  const VIEWERS = ["d59e1cb1cd748f88587e2dd6ad5e17b3"];
 
   // ---------- sign in: the password opens the login's private key, which opens its GitHub token ----------
   let ME = null;   // {u, name, admin, manager, pk}
@@ -328,7 +330,8 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     const inner = JSON.parse(utf8(await crypto.subtle.decrypt({ name: "AES-GCM", iv: kb.slice(0, 12) }, kek, kb.slice(12))));
     const pk = await crypto.subtle.importKey("pkcs8", b64(inner.pk), OAEP, false, ["decrypt"]);
     ME = { u, name: inner.name, admin: !!entry.admin, manager: !!entry.manager, pk, agent: null };
-    if (!ME.admin && !ME.manager) ME.agent = await counsellorOf(u);
+    ME.viewer = !ME.admin && !ME.manager && VIEWERS.includes(u);
+    if (!ME.admin && !ME.manager && !ME.viewer) ME.agent = await counsellorOf(u);
     GH = null; CTM = null;
     if (entry.gh) try { GH = await rsaOpen(pk, entry.gh); } catch (e) {}
     if (entry.ctm) try { CTM = await rsaOpen(pk, entry.ctm); } catch (e) {}
@@ -343,7 +346,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
       if (!entry) throw new Error("bad");
       const raw = await derive(entry, $("#pass").value);
       await unlock(u, entry, raw);
-      if (!ME.admin && !ME.manager && !ME.agent) { $("#err").textContent = "This login can't open the Central Team Manager. Ask the admin to make it a Central Team Manager or a Counsellor login."; return; }
+      if (!ME.admin && !ME.manager && !ME.agent && !ME.viewer) { $("#err").textContent = "This login can't open the Central Team Manager. Ask the admin to make it a Central Team Manager or a Counsellor login."; return; }
       SESS = { u, k: toB64(raw) };
       if ($("#keep").checked) store.set(SESS);
       $("#pass").value = "";
@@ -359,7 +362,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   (async () => {
     const s = store.get();
     if (s && s.u && s.k) {
-      try { const entry = (await users())[s.u]; if (entry) { await unlock(s.u, entry, b64(s.k)); if (ME.admin || ME.manager || ME.agent) { SESS = s; boot(); return; } } } catch (e) {}
+      try { const entry = (await users())[s.u]; if (entry) { await unlock(s.u, entry, b64(s.k)); if (ME.admin || ME.manager || ME.agent || ME.viewer) { SESS = s; boot(); return; } } } catch (e) {}
     }
     showGate();
   })();
@@ -578,6 +581,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   }
   function showTab(t) {
     if (ME.agent) t = "dialler";
+    if (ME.viewer) t = "insights";
     if (t === "usage" && !ME.admin) t = "dialler";
     const tabs = { mgmt: ["#tabMgmt", "#page"], insights: ["#tabIns", "#insights"], dialler: ["#tabDial", "#dialler"], usage: ["#tabUse", "#usage"] };
     for (const [k, [b, m]] of Object.entries(tabs)) { $(b).classList.toggle("on", k === t); $(m).hidden = k !== t; }
@@ -610,6 +614,10 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
       $("#appTitle span").textContent = "Auto dialler"; document.title = "Auto dialler";
       $("#tabsWrap").hidden = true; await agentsReady; showTab("dialler"); return;
     }
+    if (ME.viewer) {   // view-only: User Insights and nothing else
+      $("#appTitle span").textContent = "User insights"; document.title = "User insights";
+      $("#tabsWrap").hidden = true; showTab("insights"); return;
+    }
     showTab(t);
     try { S.st = await readStatus(); } catch (e) {}
     render();
@@ -617,7 +625,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     if (TOKEN && (!S.st || Date.now() - new Date(S.st.updated) > 2 * 60 * 1000)) check();
   }
   setInterval(async () => {   // pick up changes another manager made
-    if (!ME || ME.agent || document.hidden || S.busy || S.checking) return;
+    if (!ME || ME.agent || ME.viewer || document.hidden || S.busy || S.checking) return;
     try { const s = await readStatus(); if (s && (!S.st || s.updated !== S.st.updated)) { S.st = s; render(); } } catch (e) {}
   }, 60 * 1000);
 })();
