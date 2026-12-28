@@ -1,5 +1,5 @@
 // User Insights tab of the Central Team Manager. Reads the encrypted insights file this login can open (built by
-// insights.py, published by refresh_insights.sh to the team-insights branch) and shows how each central counsellor works.
+// insights.py, published by refresh_insights.sh to the team-insights branch) and shows how each counsellor works: the central desk, or one school at a time (admins).
 (() => {
   "use strict";
   const COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#6a4ce2", "#ee7fac"];   // one per counsellor, fixed order
@@ -11,7 +11,25 @@
     process_gap: "Process not followed", conduct: "Conduct" };
   const LATE = 10 * 60, EARLY = 18 * 60;   // "started after 10:00", "finished before 18:00"
 
-  let h, D = null, S = { period: "last7", from: null, to: null, who: -1, trend: "active", open: {} }, EL = null, CTX = null;
+  let h, D = null, FULL = null, S = { period: "last7", from: null, to: null, who: -1, trend: "active", open: {}, group: "Central desk" }, EL = null, CTX = null;
+
+  // ---------- groups (Jay 28 Dec): the central desk and each school's counsellors, as in the auto dialler ----------
+  // Admins pick a group; manager logins only get the central desk in their file. D = FULL cut to one group, people re-numbered,
+  // so everything below works on one team at a time.
+  const CENTRAL = "Central desk";
+  const grpOf = (p) => p.g || CENTRAL;
+  function view(F, g) {
+    const keep = F.people.map((p, i) => grpOf(p) === g ? i : -1).filter((i) => i >= 0);
+    const nw = new Map(keep.map((o, j) => [o, j]));
+    const re = (xs) => xs.filter((r) => nw.has(r.a)).map((r) => Object.assign({}, r, { a: nw.get(r.a) }));
+    return Object.assign({}, F, { people: keep.map((i) => F.people[i]), hyg: keep.map((i) => F.hyg[i]), days: re(F.days), audits: re(F.audits),
+      bookings: re(F.bookings), funnel: F.funnel.filter((r) => nw.has(r[1])).map((r) => [r[0], nw.get(r[1])].concat(r.slice(2))) });
+  }
+  function setGroup(g) {
+    const groups = [...new Set(FULL.people.map(grpOf))];
+    S.group = groups.includes(g) ? g : groups.includes(CENTRAL) ? CENTRAL : groups[0];
+    S.who = -1; D = view(FULL, S.group);
+  }
 
   // ---------- load ----------
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -336,10 +354,14 @@
       h("span", { class: "arrow" }, "→"),
       h("label", null, h("span", null, "To"), h("input", { type: "date", value: t, min: f, max: D.today, onchange: (e) => { if (e.target.value) { S.to = e.target.value; draw(); } } }))) : null;
     const upd = new Date(D.generated + "+05:30").toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    const groups = [...new Set(FULL.people.map(grpOf))];
+    const gpick = groups.length > 1 ? h("div", { class: "seg-ctl", style: "flex-wrap:wrap;margin-bottom:12px", role: "tablist", "aria-label": "Team" }, groups.map((g) =>
+      h("button", { class: g === S.group ? "on" : "", role: "tab", "aria-selected": String(g === S.group), onclick: () => { setGroup(g); draw(); } },
+        g + ` (${FULL.people.filter((p) => grpOf(p) === g).length})`))) : null;
     parts.push(h("div", { class: "ihead" },
       h("div", null, h("h2", null, "User insights"),
-        h("p", { class: "sub" }, `How the central desk works: ${f === t ? fmtDay(f) : fmtDate(f) + " to " + fmtDate(t)}.`, h("span", { class: "fresh" }, " · Updated " + upd))),
-      pills, range));
+        h("p", { class: "sub" }, `How ${S.group === CENTRAL ? "the central desk" : S.group + "'s counsellors"} work${S.group === CENTRAL ? "s" : ""}: ${f === t ? fmtDay(f) : fmtDate(f) + " to " + fmtDate(t)}.`, h("span", { class: "fresh" }, " · Updated " + upd))),
+      gpick, pills, range));
     if (!C.days.length) { parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, "No activity in this period yet."))); EL.replaceChildren(...parts); return; }
 
     parts.push(highlights(C));
@@ -475,11 +497,11 @@
 
   async function mount(el, ctx) {
     EL = el; CTX = ctx; h = ctx.h;
-    if (D) { draw(); return; }
+    if (FULL) { draw(); return; }
     el.replaceChildren(h("div", { class: "panel" }, h("div", { class: "empty" }, "Loading insights…")));
-    try { D = await load(ctx); draw(); }
+    try { FULL = await load(ctx); setGroup(S.group); draw(); }
     catch (e) { el.replaceChildren(h("div", { class: "banner warn" }, e.message)); }
   }
-  async function reload() { if (!CTX) return; D = null; await mount(EL, CTX); }
-  window.TeamInsights = { mount, reload, _set: (d, el, hh) => { D = d; EL = el; h = hh; draw(); } };
+  async function reload() { if (!CTX) return; D = FULL = null; await mount(EL, CTX); }
+  window.TeamInsights = { mount, reload, _set: (d, el, hh) => { FULL = d; EL = el; h = hh; setGroup(S.group); draw(); } };
 })();

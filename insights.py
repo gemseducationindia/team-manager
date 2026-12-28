@@ -1,4 +1,5 @@
-"""User Insights for the Central Team Manager: how each central desk counsellor works, from the live CRM and the call audit.
+"""User Insights for the Central Team Manager: how each counsellor works (central desk, and each school's counsellors as in the
+auto dialler, team.json school_agents), from the live CRM and the call audit. people[i].g = "Central desk" or the school.
 
     python insights.py insights.json [--audit ../gems-call-audit-data]
 
@@ -35,6 +36,7 @@ SINCE = "2026-10-01"          # the central desk's numbers are clean from Octobe
 GAP = 10 * 60                 # activity closer than 10 minutes counts as one stretch of work
 PROPER, BRIEF = 120, 1        # booking classes by the longest connected call before the visit (seconds)
 HOT = {"Hot", "Warm"}
+CENTRAL = "Central desk"
 
 
 def get(doctype, fields, filters=None):
@@ -94,9 +96,16 @@ def main():
     # central counsellors who have left (logins disabled 18 Dec 2026, Jay): keep their past numbers
     for u, n in {"name@gemsedu.in": "Minakshi Sharma", "name@gemsedu.in": "Ritu Sharma"}.items():
         roles[u].add("GEMS Central Counsellor"); full.setdefault(u, n)
-    agents = sorted(u for u, r in roles.items() if "GEMS Central Counsellor" in r and "System Manager" not in r)
+    central = sorted(u for u, r in roles.items() if "GEMS Central Counsellor" in r and "System Manager" not in r)
+    # school counsellors (Jay 28 Dec): the same people as in the auto dialler (team.json school_agents), grouped by school
+    team = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "team.json")))
+    school = {}
+    for a in team.get("school_agents", []):
+        if a["email"] in full and a["email"] not in central: school.setdefault(a["email"], a["school"])
+    agents = central + list(school)
     aidx = {u: i for i, u in enumerate(agents)}
-    people = [{"n": full[u].split(" ")[0], "full": full[u]} for u in agents]
+    people = [{"n": full[u].split(" ")[0], "full": full[u], "g": school.get(u, CENTRAL)} for u in agents]
+    is_central = lambda u: u in central
 
     # ---- leads ----
     has_test = lambda *xs: "test" in " ".join(x for x in xs if x).lower()
@@ -284,6 +293,10 @@ def main():
         t0 = ts(l["creation"]); cs = [c for c in ld_calls(l) if c["t"] >= t0 - 900]
         # first contact: our first dial, or a parent's call we answered (a lead made during an inbound call starts with it)
         first_out = next((c for c in cs if c["out"] or c["conn"]), None)
+        # a lead the central desk worked first and then handed to the school (visit booked) is the central desk's enquiry,
+        # not the school counsellor's: leave it out of her speed and funnel
+        own = {u for u in own if is_central(u) or not (first_out and is_central(first_out["who"]))}
+        if not own: continue
         conn = any(c["conn"] for c in cs)
         speed = round(work_seconds(t0, first_out["t"]) / 60) if first_out else None
         # still waiting: count the working minutes so far, so a lead nobody called shows up as slow, not missing
