@@ -19,6 +19,7 @@ jobs:
       - name: Append the events
         env:
           CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          TEAM_JSON: ${{ secrets.TEAM_JSON }}
           GITHUB_TOKEN: ${{ github.token }}
           DIALLER_U: ${{ inputs.u }}
           DIALLER_DATA: ${{ inputs.data }}

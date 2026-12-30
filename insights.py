@@ -1,5 +1,5 @@
 """User Insights for the Central Team Manager: how each counsellor works (central desk, and each school's counsellors as in the
-auto dialler, team.json school_agents), from the live CRM and the call audit. people[i].g = "Central desk" or the school.
+auto dialler, TEAM_JSON "school_agents"), from the live CRM and the call audit. people[i].g = "Central desk" or the school.
 
     python insights.py insights.json [--audit ../gems-call-audit-data]
 
@@ -28,6 +28,7 @@ Env: CRM_TOKEN ("key:secret"), or FRAPPE_API_KEY + FRAPPE_API_SECRET.
 import bisect, glob, json, os, sys, time, urllib.parse, urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+import staff
 
 HOST = "https://gemseducation.m.frappe.cloud"
 TOKEN = (os.environ.get("CRM_TOKEN") or f"{os.environ.get('FRAPPE_API_KEY')}:{os.environ.get('FRAPPE_API_SECRET')}").strip()
@@ -85,6 +86,7 @@ def work_seconds(a, b):
 
 
 def main():
+    staff.need()
     out_path = sys.argv[1] if len(sys.argv) > 1 else "insights.json"
     audit_dir = sys.argv[sys.argv.index("--audit") + 1] if "--audit" in sys.argv else None
     now = datetime.now(IST); NOW = now.timestamp(); TODAY = now.strftime("%Y-%m-%d")
@@ -94,13 +96,12 @@ def main():
     for u in get("User", ["name", "full_name", "enabled", "roles.role"]):
         if u["enabled"]: roles[u["name"]].add(u.get("role")); full[u["name"]] = u["full_name"] or u["name"]
     # central counsellors who have left (logins disabled 18 Dec 2026, Jay): keep their past numbers
-    for u, n in {"name@gemsedu.in": "Minakshi Sharma", "name@gemsedu.in": "Ritu Sharma"}.items():
+    for u, n in staff.TEAM["past"].items():
         roles[u].add("GEMS Central Counsellor"); full.setdefault(u, n)
     central = sorted(u for u, r in roles.items() if "GEMS Central Counsellor" in r and "System Manager" not in r)
-    # school counsellors (Jay 28 Dec): the same people as in the auto dialler (team.json school_agents), grouped by school
-    team = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "team.json")))
+    # school counsellors (Jay 28 Dec): the same people as in the auto dialler (TEAM_JSON "school_agents"), grouped by school
     school = {}
-    for a in team.get("school_agents", []):
+    for a in staff.TEAM["school_agents"]:
         if a["email"] in full and a["email"] not in central: school.setdefault(a["email"], a["school"])
     agents = central + list(school)
     aidx = {u: i for i, u in enumerate(agents)}

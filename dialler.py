@@ -1,4 +1,4 @@
-"""Auto dialler for the central desk and the school counsellors (Jay, 23 Dec: team.json "school_agents"): one call at a time
+"""Auto dialler for the central desk and the school counsellors (Jay, 23 Dec: TEAM_JSON "school_agents", see staff.py): one call at a time
 per counsellor, paced by the counsellor. Each signs in with her official email and her school's password and sees only her own dialler.
 
     python dialler.py lists            # read only: today's lists per counsellor (DNP / never connected / fresh / one dial DNP), with counts
@@ -20,7 +20,7 @@ How it works
 - Limits per number (team.json "dialler"): at most max_per_day dials a day, at least min_gap_hours apart, and after
   max_unanswered dials in a row with no connect the number rests (taken off the dialler).
 - Switches: the page starts the "Auto dialler command" run (dialler-cmd.yml) whose run name carries the command
-  ("dialler|<agent email>|start|dnp|<req>|<who>", stop, outcome). The engine reads those run names from the Actions API, so a
+  ("dialler|<agent id>|start|dnp|<req>|<login id>", stop, outcome). The engine reads those run names from the Actions API, so a
   command reaches it in a few seconds, and on start it rebuilds who is on from the latest start/stop per counsellor.
 - Before every dial, for each counsellor who is on: inside the calling window (team.json: any hour, every day since 18 Dec), not on any Exotel call
   (Exotel shows her phone busy, or a call to or from her phone is queued, ringing or in progress), and wrap_up seconds since her
@@ -29,7 +29,8 @@ How it works
 - If she does not answer her own leg missed_agent_pause times in a row, her dialler pauses until she presses Start again.
 - Every call where the parent was dialled is written to the CRM as a CRM Call Log linked to the lead (not answered: outcome
   "Did not pick up"). After a call the parent answered, the dialler waits up to outcome_wait_secs for her outcome from the page.
-- Status (no names or phone numbers, lead ids only) is force-pushed to the dialler-status branch (status.json) for the page.
+- Status is force-pushed to the dialler-status branch (status.json) for the page. Who is on, their lists and leads are ENCRYPTED for
+  admins, managers (central desk) and each counsellor (her own); only the engine's time, window and log key are readable.
 - Lead card: when a number is dialled, the lead's details (parent, student, campus, grade, curriculum, last note...) are read
   from the CRM and put in status.json ENCRYPTED: one AES key, wrapped with the RSA public key of each login allowed to see it
   (the counsellor's own login, managers, admins; logins.json of the dashboard). Nothing readable about a parent is public.
@@ -49,11 +50,12 @@ GITHUB_REPOSITORY (set by Actions).
 """
 import base64, hashlib, html, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
+import staff
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(HERE, "team.json")))
 D = CFG["dialler"]
-AGENTS = CFG["agents"] + CFG.get("school_agents", [])   # central desk first, then school counsellors (dialler only, never round robin)
+AGENTS = staff.AGENTS   # TEAM_JSON secret: central desk first, then school counsellors (dialler only, never round robin)
 CRM = "https://gemseducation.m.frappe.cloud"
 EXO1 = "https://api.in.exotel.com/v1/Accounts/gemsedu2m"
 EXO2 = "https://ccm-api.in.exotel.com/v2/accounts/gemsedu2m"
@@ -69,7 +71,6 @@ INTENTS = {"hot": "Hot", "warm": "Warm", "cold": "Cold"}
 LISTS = ("dnp", "never", "fresh", "one")
 # school counsellors (Jay, 23 Dec): their 4 lists are the CRM's public lead views, read live so the dialler always matches the CRM
 SCHOOL_VIEWS = {"untouched": 200, "never4": 197, "interacted": 198, "visit": 199}
-ALL_LISTS = LISTS + tuple(SCHOOL_VIEWS)
 first_list = lambda a: "untouched" if a.get("school") else "dnp"
 MAX_RUN = 5 * 3600 + 40 * 60   # an Actions job may run 6 hours: hand over to a fresh run before that
 
@@ -77,7 +78,7 @@ MAX_RUN = 5 * 3600 + 40 * 60   # an Actions job may run 6 hours: hand over to a 
 def now(): return datetime.now(IST)
 def ist(s): return datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST) if s else None
 def last10(p): d = re.sub(r"\D", "", str(p or "")); return d[-10:] if len(d) >= 10 else ""
-def log(*a): print(now().strftime("%H:%M:%S"), *a, flush=True)
+def log(*a): print(now().strftime("%H:%M:%S"), *(staff.scrub(x) for x in a), flush=True)   # run logs are public
 
 
 def http(method, url, body=None, auth=None, form=False):
@@ -372,12 +373,11 @@ def crm_outcome(sid, outcome, intent):
 
 
 # ---------------------------------------------------------------- lead card (encrypted) and the log key
-LOGINS_URL = "https://raw.githubusercontent.com/gemseducationindia/gems-team-productivity/main/logins.json"
 CARD_FIELDS = ["name", "lead_name", "first_name", "last_name", "student_name", "territory", "grade_applied", "academic_year", "curriculum",
                "status", "intent", "last_call_outcome", "last_attempt_at", "calls_made", "calls_connected", "visit_state", "next_visit_on",
                "next_contact_date", "source", "utm_campaign", "current_school", "sibling_in_school", "creation", "desk"]
 def enrich_agents():
-    """School counsellors (team.json "school_agents") carry no phone numbers in this public repo: their own phone and calling
+    """School counsellors (TEAM_JSON "school_agents") carry no phone numbers: their own phone and calling
     number come from the CRM Telephony Agent, their Exotel user id from Exotel's Users API (matched by email)."""
     need = [a for a in AGENTS if not a.get("phone")]
     if not need: return
@@ -398,28 +398,25 @@ def enrich_agents():
         if not (a["phone"] and a["caller_id"] and a["exotel_user"]): log("no dialler setup for", a["name"], a["email"])
 
 
-b64e = lambda b: base64.b64encode(b).decode()
-person_of = lambda email: hashlib.sha256(("gems-productivity:person:" + email.split("@")[0].strip().lower()).encode()).hexdigest()[:16]
+b64e, person_of, seal = staff.b64e, staff.person_of, staff.seal
 
 
 def recipients():
-    """{agent email: {login id (16 hex): public key b64}}: her own counsellor login(s) + every manager and admin login."""
-    L = json.loads(urllib.request.urlopen(LOGINS_URL + "?t=" + str(int(time.time())), timeout=30).read())
-    out = {}
-    for a in AGENTS:
-        p = person_of(a["email"])
-        out[a["email"]] = {u[:16]: e["pub"] for u, e in L.items() if e.get("pub") and (e.get("admin") or e.get("manager") or (e.get("campuses") == "counsellor" and e.get("person") == p))}
-    return out
+    """Login public keys: {"admins", "managers", "own": {agent id: her own counsellor login(s)}}."""
+    L = staff.logins()
+    return {"admins": staff.admin_keys(L), "managers": staff.manager_keys(L), "own": {a["id"]: staff.own_keys(L, a) for a in AGENTS}, "logins": L}
 
 
-def seal(obj, keys):
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import padding
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    k, iv = secrets.token_bytes(32), secrets.token_bytes(12)
-    oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
-    wrapped = {u: b64e(serialization.load_der_public_key(base64.b64decode(pub)).encrypt(k, oaep)) for u, pub in keys.items()}
-    return {"k": wrapped, "c": b64e(iv + AESGCM(k).encrypt(iv, json.dumps(obj, default=str).encode(), None))}
+def sealed(st, keys):
+    """The status as published: what the engine is doing is public, who is calling whom is not. "all" opens for admins, "desk"
+    (central desk only) for Central Team Managers, "own" for each counsellor's own login. ids: people who have a dialler."""
+    pub = {k: v for k, v in st.items() if k not in ("agents", "errors")}
+    pub["ids"] = [x["id"] for x in st["agents"]]
+    desk = [x for x in st["agents"] if x["school"] == "Central desk"]
+    pub["all"] = seal({"agents": st["agents"], "errors": st["errors"]}, keys["admins"])
+    pub["desk"] = seal({"agents": desk, "errors": st["errors"]}, keys["managers"])
+    pub["own"] = {x["id"]: seal({"agents": [x]}, keys["own"][x["id"]]) for x in st["agents"] if keys["own"].get(x["id"])}
+    return pub
 
 
 def strip_html(s):
@@ -475,9 +472,9 @@ def usage():
     f = open_log(os.environ.get("DIALLER_DATA", ""))
     u = re.sub(r"[^0-9a-f]", "", os.environ.get("DIALLER_U", ""))[:16]
     if not u or f.get("u") != u: sys.exit("login mismatch")
-    L = json.loads(urllib.request.urlopen(LOGINS_URL + "?t=" + str(int(time.time())), timeout=30).read())
-    if not any(k[:16] == u for k in L): sys.exit("unknown login")
-    admins = {k[:16]: e["pub"] for k, e in L.items() if e.get("admin") and e.get("pub")}
+    L = staff.logins()
+    if u not in L: sys.exit("unknown login")
+    admins = staff.admin_keys(L)
     if not admins: sys.exit("no admin logins")
     clean = lambda x, n: re.sub(r"[\x00-\x1f]", " ", str(x or ""))[:n]
     lines = {}
@@ -515,9 +512,10 @@ def usage():
 
 # ---------------------------------------------------------------- save a call logged on the page (dialler-cmd.yml, cmd "log")
 def save():
+    staff.need()
     inp_agent = os.environ.get("DIALLER_AGENT", "")
     f = open_log(os.environ.get("DIALLER_DATA", ""))
-    a = next((x for x in AGENTS if x["email"] == f.get("agent")), None)
+    a = staff.find(f.get("agent"))
     if not a or f.get("agent") != inp_agent: sys.exit("agent mismatch")
     lead, sid = f.get("lead") or "", f.get("sid") or ""
     if not re.fullmatch(r"CRM-LEAD-\d{4}-\d+", lead): sys.exit("bad lead id")
@@ -570,7 +568,8 @@ def save():
         if DRY: log("DRY would add task", {k: v for k, v in t.items() if k != "title"})
         else: crm("POST", "/api/resource/CRM%20Task", t)
         done.append("task")
-    print("saved:", lead, ", ".join(done) or "nothing to save", "" if have or not sid else "(call log not found, outcome not set)")
+    kinds = sorted({x.split(" ")[0] for x in done})   # public log: what was saved, never for whom
+    print("saved:", ", ".join(kinds) or "nothing to save", "" if have or not sid else "(call log not found, outcome not set)")
 
 
 STATUSES = ("New", "Contacted", "Visit Scheduled", "Lost", "Junk")
@@ -590,7 +589,7 @@ def lead_stage(lead, d, f, a):
     campus, want = f.get("campus") or "", f.get("status") or ""
     if (f.get("v") or 1) < 2: campus = ""   # pages from before 9 Dec always sent the card's campus: keep the CRM's own
     if campus and campus != d.get("territory"):
-        if campus not in campuses(): sys.exit(f"unknown campus {campus!r}")
+        if campus not in campuses(): staff.stop(f"unknown campus {campus!r}")
         if DRY: log("DRY would set campus", campus)
         else: crm("PUT", f"/api/resource/CRM%20Lead/{q}", {"territory": campus})
         done.append("campus")
@@ -694,11 +693,12 @@ class Agent:
 
 
 def run():
+    staff.need()
     t0 = time.time()
     me = int(os.environ.get("GITHUB_RUN_ID", "0") or 0)
     try: enrich_agents()
     except Exception as e: log("school counsellor setup", str(e)[:150])
-    A = {a["email"]: Agent(a) for a in AGENTS}
+    A = {a["id"]: Agent(a) for a in AGENTS}
     engine_calls = {}               # number -> [(time, connected)] made by this run, so limits hold before the CRM catches up
     dialling = set()                # numbers on a live call (a duplicate owned by two counsellors is not called twice)
     lists, lists_at = None, 0
@@ -712,14 +712,20 @@ def run():
     try: logkey = log_pub()
     except Exception as e: logkey = None; log("log key", e)
 
+    def load_keys():   # who may open what; a failure keeps the last good keys and tries again in a minute
+        nonlocal keys, keys_at
+        try: keys = recipients(); keys_at = time.time()
+        except Exception as e: log("logins", str(e)[:120]); keys_at = time.time() - 4 * 60
+    load_keys()
+
     def apply(c):
-        ag = A.get(c["agent"])
+        a = staff.find(c["agent"]); ag = a and A.get(a["id"])
         if not ag: return
         if c["cmd"] == "start":
-            ag.on = True; ag.list = c["arg"] if c["arg"] in ALL_LISTS else first_list(ag.a); ag.since = c["at"]; ag.by = c["by"]; ag.paused = None; ag.missed = 0
+            ag.on = True; ag.list = c["arg"] if c["arg"] in (SCHOOL_VIEWS if ag.a.get("school") else LISTS) else first_list(ag.a); ag.since = c["at"]; ag.by = staff.label(c["by"], keys.get("logins", {})); ag.paused = None; ag.missed = 0
             rebuild[0] = True
         elif c["cmd"] == "stop":
-            ag.on = False; ag.since = c["at"]; ag.by = c["by"]
+            ag.on = False; ag.since = c["at"]; ag.by = staff.label(c["by"], keys.get("logins", {}))
         elif c["cmd"] == "outcome":
             sid, _, rest = c["arg"].partition(":")
             oc, _, it = rest.partition(":")
@@ -756,17 +762,16 @@ def run():
           cmd_at = time.time()
           try:
             for c in read_commands():
-                if c["id"] > seen_cmd: log("command", c["agent"], c["cmd"], c["arg"], c["by"]); apply(c); seen_cmd = c["id"]
+                if c["id"] > seen_cmd: log("command", c["agent"], c["cmd"], c["arg"]); apply(c); seen_cmd = c["id"]
           except Exception as e: log("commands", str(e)[:120])
         anyone = any(ag.on for ag in A.values())
         # lists: at start, every 20 minutes, and after a switch-on
         if lists is None or rebuild[0] or time.time() - lists_at > 20 * 60:
+            if rebuild[0]: keys_at = 0   # someone pressed Start: her login may be new
             rebuild[0] = False
             try: lists = build_lists(engine_calls); lists_at = time.time()
             except Exception as e: log("lists", e); errors.insert(0, f"{t:%H:%M} lists: {str(e)[:150]}")
-            if time.time() - keys_at > 20 * 60:
-                try: keys = recipients(); keys_at = time.time()
-                except Exception as e: log("logins", str(e)[:120])
+        if time.time() - keys_at > 5 * 60: load_keys()
         recent = []
         if anyone and in_window(t):
             try: recent = exo_recent()
@@ -828,8 +833,8 @@ def run():
                 nxt["state"] = "calling"; dialling.add(last10(nxt["phone"])); ag.state = "calling"
                 log(a["name"], "dialling", nxt["lead"])
                 ag.card = None
-                if keys.get(a["email"]):
-                    try: ag.card = dict(seal(lead_card(nxt["lead"]), keys[a["email"]]), lead=nxt["lead"], sid=sid, at=t.isoformat(timespec="seconds"))
+                if keys:
+                    try: ag.card = dict(seal(lead_card(nxt["lead"]), {**keys["admins"], **keys["managers"], **keys["own"][a["id"]]}), lead=nxt["lead"], sid=sid, at=t.isoformat(timespec="seconds"))
                     except Exception as e: log("card", str(e)[:150])
             except Exception as e:
                 nxt["state"] = "failed"; errors.insert(0, f"{t:%H:%M} dial for {a['name']}: {str(e)[:150]}"); log("dial failed", e)
@@ -839,12 +844,13 @@ def run():
         for ag in A.values():
             L = (lists or {}).get(ag.a["email"], {})
             q = L.get(ag.list, [])
-            st["agents"].append({"name": ag.a["name"], "email": ag.a["email"], "school": ag.a.get("school") or "Central desk", "on": ag.on, "list": ag.list, "state": ag.state, "since": ag.since, "by": ag.by,
+            st["agents"].append({"id": ag.a["id"], "name": ag.a["name"], "email": ag.a["email"], "school": ag.a.get("school") or "Central desk", "campus": ag.a.get("campus") or "", "on": ag.on, "list": ag.list, "state": ag.state, "since": ag.since, "by": ag.by,
                                  "req": ag.last_req, "lead": ag.cur["lead"] if ag.cur else None, "sid": ag.cur["sid"] if ag.cur else None, "card": ag.card, "wait": ag.wait, "today": ag.today, "recent": ag.recent[:8],
                                  "counts": L.get("counts", {}), "next": [e["lead"] for e in q if e["state"] == "ready"][:5]})
         body = json.dumps({k: v for k, v in st.items() if k != "updated"}, sort_keys=True, default=str)
         if body != pushed or time.time() - last_push > 60:
-            try: publish(st); pushed, last_push = body, time.time()
+            try:
+                if keys: publish(sealed(st, keys)); pushed, last_push = body, time.time()
             except Exception as e: log("publish", e)
         # stop: nobody on for 10 minutes, after the window, or near the 6-hour job limit (hand over to a fresh run)
         busy_any = any(ag.cur for ag in A.values())
@@ -861,9 +867,10 @@ def run():
                 break
         time.sleep(4)
     for ag in A.values(): ag.state = "off" if not ag.on else "engine_stopped"
-    st["agents"] = [dict(x, state=A[x["email"]].state, lead=None) for x in st["agents"]]
+    st["agents"] = [dict(x, state=A[x["id"]].state, lead=None) for x in st["agents"]]
     st["updated"] = now().isoformat(timespec="seconds"); st["stopped"] = True
-    try: publish(st)
+    try:
+        if keys: publish(sealed(st, keys))
     except Exception as e: log("publish", e)
 
 
@@ -874,11 +881,11 @@ def kick():
 
 
 def show_lists():
-    enrich_agents()
+    staff.need(); enrich_agents()
     L = build_lists()
     for a in AGENTS:
         c = L[a["email"]]["counts"]
-        print(a["name"], json.dumps(c))
+        print(a["name"] if not os.environ.get("GITHUB_ACTIONS") else a["id"], json.dumps(c))
         for kind in (tuple(SCHOOL_VIEWS) if a.get("school") else LISTS):
             print("  first", kind, [e["lead"] for e in L[a["email"]][kind] if e["state"] == "ready"][:5])
 

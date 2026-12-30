@@ -260,8 +260,8 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
 </div>
 
 <script src="insights.js?v=20261228"></script>
-<script src="dialler.js"></script>
-<script src="usage.js"></script>
+<script src="dialler.js?v=20261230"></script>
+<script src="usage.js?v=20261230"></script>
 <script>
 (() => {
   "use strict";
@@ -290,21 +290,15 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
   const uidOf = async (name) => hex(await crypto.subtle.digest("SHA-256", enc("gems-productivity:" + name.trim().toLowerCase()))).slice(0, 32);
   const users = async () => (await fetch("../gems-team-productivity/users.json?t=" + Date.now(), { cache: "no-store" })).json();
-  // counsellors with a dialler (team.json: central desk "agents" + "school_agents", Jay 23 Dec): a counsellor login carries the
-  // hashed CRM user name of the counsellor it belongs to
-  let AGENTS = [{ name: "Arya", email: "name@gemsedu.in" }];
-  const agentsReady = fetch("team.json?t=" + Date.now(), { cache: "no-store" }).then((r) => r.json()).then((t) => {
-    AGENTS = [...(t.agents || []).map((a) => ({ name: a.name, email: a.email })),
-      ...(t.school_agents || []).map((a) => ({ name: a.name, email: a.email, school: a.school, campus: a.campus }))];
-  }).catch(() => {});
+  // Counsellors with a dialler, for admins and managers: filled from the sealed dialler status (readDialler). Nobody is named in
+  // this public repo: a person is an id, the hash a counsellor login carries as "person" (staff.py person_of).
+  let AGENTS = [];
   const personOf = async (email) => hex(await crypto.subtle.digest("SHA-256", enc("gems-productivity:person:" + email.split("@")[0].trim().toLowerCase()))).slice(0, 16);
   async function counsellorOf(u) {
     try {
       const r = await fetch("https://raw.githubusercontent.com/gemseducationindia/gems-team-productivity/main/logins.json?t=" + Date.now(), { cache: "no-store" });
       const e = (await r.json())[u];
-      if (!e || e.campuses !== "counsellor" || !e.person) return null;
-      await agentsReady;
-      for (const a of AGENTS) if (await personOf(a.email) === e.person) return a.email;
+      return e && e.campuses === "counsellor" && e.person || null;
     } catch (err) {}
     return null;
   }
@@ -336,6 +330,14 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     if (entry.gh) try { GH = await rsaOpen(pk, entry.gh); } catch (e) {}
     if (entry.ctm) try { CTM = await rsaOpen(pk, entry.ctm); } catch (e) {}
     TOKEN = CTM;   // only the portal token can start this repo's run; GH (admins) is for saving logins in the dashboard repo
+  }
+  // something staff.py sealed ({k: {login id: key}, c}); null = not for this login
+  async function openSealed(box) {
+    const w = box && box.k && box.k[ME.u.slice(0, 16)];
+    if (!w) return null;
+    const k = await crypto.subtle.importKey("raw", await crypto.subtle.decrypt({ name: "RSA-OAEP" }, ME.pk, b64(w)), "AES-GCM", false, ["decrypt"]);
+    const c = b64(box.c);
+    return JSON.parse(utf8(await crypto.subtle.decrypt({ name: "AES-GCM", iv: c.slice(0, 12) }, k, c.slice(12))));
   }
   const showGate = () => { $("#gate").hidden = false; $("#app").hidden = true; $("#user").focus(); };
 
@@ -375,8 +377,11 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     if (r.status === 401 || r.status === 403) r = await api(`/contents/status.json?ref=team-status&t=${Date.now()}`, {}, null);
     if (r.status === 404) return null;
     if (!r.ok) throw new Error("GitHub " + r.status);
-    const j = await r.json();
-    return JSON.parse(utf8(b64(j.content.replace(/\n/g, ""))));
+    const j = await r.json(), st = JSON.parse(utf8(b64(j.content.replace(/\n/g, ""))));
+    if (!st.c) { for (const a of st.agents || []) if (!a.id && a.email) a.id = await personOf(a.email); return st; }   // published before 30 Dec 2026
+    const open = await openSealed(st);
+    if (!open) throw new Error("This login was added or reset after the last check. Press Check now.");
+    return open;
   }
   async function dispatch(inputs) {
     if (!TOKEN) throw new Error("This login isn't connected yet. Ask the admin to open this page once to give it access.");
@@ -403,18 +408,18 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
   async function check() {
     if (S.checking || S.busy) return;
     S.checking = true; render();
-    try { const req = reqId(); await dispatch({ action: "status", req, by: ME.name }); S.st = await untilDone(req, 120); S.err = null; }
+    try { const req = reqId(); await dispatch({ action: "status", req, by: ME.u.slice(0, 16) }); S.st = await untilDone(req, 120); S.err = null; }
     catch (e) { S.err = e.message; if (e.st) S.st = e.st; }
     S.checking = false; render();
   }
   async function toggle(a, on) {
     if (S.busy) return;
-    const others = S.st.agents.filter((x) => x.email !== a.email && x.crm);
+    const others = S.st.agents.filter((x) => x.id !== a.id && x.crm);
     if (!on && !others.length && !confirm(`${a.name} is the last agent taking new enquiries. Turn ${a.name} off anyway? New leads will stay unassigned until someone is turned on.`)) return;
-    S.busy = a.email; S.msg = null; render();
+    S.busy = a.id; S.msg = null; render();
     try {
       const req = reqId();
-      await dispatch({ action: "set", agent: a.email, available: on ? "true" : "false", by: ME.name, req });
+      await dispatch({ action: "set", agent: a.id, available: on ? "true" : "false", by: ME.u.slice(0, 16), req });
       S.st = await untilDone(req);
       const last = S.st.last || {};
       if (last.errors && last.errors.length) { S.msg = `Couldn't fully turn ${a.name} ${on ? "on" : "off"}: ${last.errors.join("; ")}`; S.bad = true; }
@@ -432,7 +437,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     const crm = a.crm, ex = exo ? a.exotel : null;
     const on = exo ? crm && ex : crm, off = exo ? !crm && !ex : !crm;
     const cls = on ? "on" : off ? "off" : "mixed";
-    const busy = S.busy === a.email;
+    const busy = S.busy === a.id;
     const sw = h("button", { class: "switch", role: "switch", "aria-checked": String(!!on), "aria-label": `${a.name} available`, disabled: !!S.busy || S.checking || !TOKEN,
       onclick: () => toggle(a, !on) });
     const state = busy ? h("div", { class: "working" }, h("span", { class: "dotspin" }), "Updating CRM and Exotel…")
@@ -566,8 +571,17 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     if (r.status === 401 || r.status === 403) r = await api(`/contents/status.json?ref=dialler-status&t=${Date.now()}`, {}, null);
     if (r.status === 404) return null;
     if (!r.ok) throw new Error("Couldn't read the dialler status (GitHub " + r.status + ")");
-    const j = await r.json();
-    return JSON.parse(utf8(b64(j.content.replace(/\n/g, ""))));
+    const j = await r.json(), st = JSON.parse(utf8(b64(j.content.replace(/\n/g, ""))));
+    if (!st.ids) { for (const a of st.agents || []) a.id = await personOf(a.email); }   // published before 30 Dec 2026
+    else {
+      let o = null;
+      try { o = await openSealed(ME.agent ? st.own[ME.agent] : ME.admin ? st.all : st.desk); } catch (e) {}
+      // not readable yet (login added or reset since the engine last looked): she can still press Start, which refreshes it
+      const mine = ME.agent && st.ids.includes(ME.agent) ? [{ id: ME.agent, name: ME.name, on: false, state: "off" }] : [];
+      Object.assign(st, o || { agents: mine, errors: [] });
+    }
+    if (!ME.agent && st.agents && st.agents.length) AGENTS = st.agents.map((a) => ({ id: a.id, name: a.name, email: a.email, school: a.school === "Central desk" ? undefined : a.school, campus: a.campus }));
+    return st;
   }
   async function dialCmd(inputs) {
     if (!TOKEN) throw new Error("This login isn't connected yet. Ask the admin to open this page once to give it access.");
@@ -587,10 +601,10 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     for (const [k, [b, m]] of Object.entries(tabs)) { $(b).classList.toggle("on", k === t); $(m).hidden = k !== t; }
     document.querySelectorAll(".wrap").forEach((w) => w.classList.toggle("wide", t !== "mgmt"));
     try { if (!ME.agent) localStorage.setItem("ctm-tab", t); } catch (e) {}
-    if (t === "usage" && window.DiallerUsage) window.DiallerUsage.view($("#usage"), { h, pk: ME.pk, u: ME.u, repo: REPO, agents: AGENTS });
+    if (t === "usage" && window.DiallerUsage) (AGENTS.length ? Promise.resolve() : readDialler().catch(() => {})).then(() => window.DiallerUsage.view($("#usage"), { h, pk: ME.pk, u: ME.u, repo: REPO, agents: AGENTS }));
     if (t === "insights" && window.TeamInsights) window.TeamInsights.mount($("#insights"), { h, pk: ME.pk, u: ME.u, repo: REPO });
     if (t === "dialler" && window.TeamDialler) window.TeamDialler.mount($("#dialler"), { h, me: { name: ME.name, agent: ME.agent, manager: !ME.agent, admin: ME.admin },
-      agents: AGENTS, canSend: !!TOKEN, read: readDialler, dispatch: dialCmd, runOf: dialRun, pk: ME.pk, u: ME.u });
+      canSend: !!TOKEN, read: readDialler, dispatch: dialCmd, runOf: dialRun, pk: ME.pk, u: ME.u });
   }
   $("#tabMgmt").onclick = () => showTab("mgmt");
   $("#tabIns").onclick = () => showTab("insights");
@@ -612,7 +626,7 @@ table.lt a, .call a { color: var(--cyan-ink); text-decoration: none; }
     $("#whoName").textContent = ME.name;
     if (ME.agent) {   // a counsellor (central or school): only her own dialler
       $("#appTitle span").textContent = "Auto dialler"; document.title = "Auto dialler";
-      $("#tabsWrap").hidden = true; await agentsReady; showTab("dialler"); return;
+      $("#tabsWrap").hidden = true; showTab("dialler"); return;
     }
     if (ME.viewer) {   // view-only: User Insights and nothing else
       $("#appTitle span").textContent = "User insights"; document.title = "User insights";

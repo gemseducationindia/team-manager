@@ -151,13 +151,14 @@
     let R;
     try { R = await load(ctx); } catch (e) { el.replaceChildren(h("div", { class: "banner bad" }, "Couldn't read the usage log.")); return; }
     const S = { q: "", who: null };
-    const nameOf = (r) => ((ctx.agents.find((a) => a.email === r.agent) || {}).name) || r.name || r.u;
+    const who = (k) => (k && ctx.agents.find((a) => a.id === k || a.email === k)) || {};   // events carry her id (her email before 30 Dec 2026)
+    const nameOf = (r) => who(r.agent).name || r.name || r.u;
     const people = () => {
       const by = {};
       for (const r of R) (by[r.u] = by[r.u] || []).push(r);
       const rows = Object.entries(by).map(([u, rs]) => {
         const last = rs[0], seen = rs.map((r) => r.to || r.at).sort().pop(), ins = rs.filter((r) => r.e === "in" || r.e === "visit"), lastIn = ins[0], d7 = Date.now() - 7 * 864e5;
-        return { u, name: nameOf(last), agent: last.agent, school: ((ctx.agents.find((a) => a.email === last.agent) || {}).school) || (last.agent ? "Central desk" : "Manager / admin"),
+        return { u, name: nameOf(last), agent: who(last.agent).email || last.agent, school: who(last.agent).school || (last.agent ? "Central desk" : "Manager / admin"),
           last, seen, lastIn, mins: rs.filter((r) => Date.parse(r.at) >= d7).reduce((t, r) => t + mins(r), 0), sessions: ins.filter((r) => Date.parse(r.at) >= d7).length, actions: rs.filter((r) => ["start", "pause", "saved", "outcome"].includes(r.e) && Date.parse(r.at) >= d7).length,
           ips: [...new Set(rs.map((r) => r.ip).filter(Boolean))] };
       });
@@ -167,7 +168,7 @@
     };
     const draw = () => {
       const rows = people(), q = S.q.trim().toLowerCase();
-      const match = (r) => !q || [r.name, nameOf(r), r.agent, r.school, r.ip, r.loc, r.e].some((x) => String(x || "").toLowerCase().includes(q));
+      const match = (r) => !q || [r.name, nameOf(r), who(r.agent).email || r.agent, r.school, r.ip, r.loc, r.e].some((x) => String(x || "").toLowerCase().includes(q));
       const table = h("table", { class: "utable" }, h("thead", null, h("tr", null, ["Person", "School", "Last signed in", "Last active", "Last IP and place", "Sign-ins (7 days)", "Time active (7 days)", "Actions (7 days)"].map((t) => h("th", null, t)))),
         h("tbody", null, rows.filter((r) => !q || match({ name: r.name, agent: r.agent, school: r.school, ip: r.ips.join(" "), loc: r.last && r.last.loc })).map((r) => h("tr", { class: r.u && S.who === r.u ? "sel" : "", onclick: () => { if (r.u) { S.who = S.who === r.u ? null : r.u; draw(); } } },
           h("td", null, h("b", null, r.name), r.agent && r.agent !== r.name ? h("div", { class: "note" }, r.agent) : null),

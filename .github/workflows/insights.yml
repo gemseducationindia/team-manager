@@ -26,6 +26,7 @@ jobs:
       - name: Build and publish
         env:
           CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          TEAM_JSON: ${{ secrets.TEAM_JSON }}
           GH_TOKEN: ${{ github.token }}
         run: |
           git config --global url."https://x-access-token:${GH_TOKEN}@github.com/gemseducationindia/team-manager".insteadOf "https://github.com/gemseducationindia/team-manager"

@@ -2,7 +2,7 @@
 
 https://gemseducationindia.github.io/team-manager/
 
-The central team's manager switches each central desk agent (team.json) on or off for new enquiries. One switch changes both
+The central team's manager switches each central desk agent on or off for new enquiries. One switch changes both
 the CRM round robin (Assignment Rule "Central admissions desk" on gemseducation.m.frappe.cloud) and the agent's Exotel phone
 (Primary Device available or not).
 
@@ -20,7 +20,16 @@ the CRM round robin (Assignment Rule "Central admissions desk" on gemseducation.
   turns it back on with just the agents who are on.
 
 Run by hand: `python team.py status`, `python team.py set name@gemsedu.in off` (needs the same env vars).
-Adding an agent: add their CRM email and Exotel user id to team.json.
+
+## Who is on the team (private)
+
+This repo is public, so it names nobody. Names, emails, phones and Exotel ids are in the **`TEAM_JSON` secret** (shape at the top of
+`staff.py`). To add, change or remove someone, edit your own copy of that JSON, paste the whole of it into the secret (Settings →
+Secrets and variables → Actions), then stop the running Auto dialler run so the next one reads it. `team.json` only holds the settings.
+
+In run names, status files and logs a person is an id (`staff.py person_of`). What the pages show is sealed: the dialler status to
+admins (`all`), managers (`desk`) and each counsellor (`own`), the round robin status to admins and managers. Run logs are public:
+print only through `staff.scrub`.
 
 ## User Insights tab
 
@@ -46,15 +55,15 @@ counsellor** login (made on the hub) sees only her own dialler, with Start / Pau
 - **Engine**: `.github/workflows/dialler.yml` → `dialler.py run`. Starts at 8:00 am IST Mon to Sat and whenever someone presses
   Start; stays up 8 am to 7 pm Mon to Sat so the lists refresh every 20 minutes (and on every Start), dials only 9 am to 7 pm.
 - **One call at a time, paced by the counsellor**: Exotel connect calls her phone first and dials the parent only when she
-  answers, from her own ExoPhone (team.json `caller_id`). Before each dial it checks she is not on any Exotel call (inbound or
+  answers, from her own ExoPhone (`caller_id`). Before each dial it checks she is not on any Exotel call (inbound or
   outbound) and has had a 45 second break since her last call. Two unanswered calls on her side pause her dialler.
 - **Limits per number** (team.json `dialler`): 2 dials a day, 3 hours apart; after 6 unanswered tries in a row the number rests.
   Siblings and duplicates sharing a number are dialled once.
 - **CRM**: every call where the parent was dialled becomes a CRM Call Log linked to the lead (not answered: "Did not pick up").
   When the parent answered, the counsellor picks the outcome on the page (the next call waits up to 2 minutes).
 - **Commands** (Start, Pause, outcome) are "Auto dialler command" runs (`dialler-cmd.yml`); the command is in the run name and
-  the engine reads it within about 8 seconds. The engine's status (lead ids and counts only, no names or numbers) is on the
-  `dialler-status` branch.
+  the engine reads it within about 8 seconds. The engine's status is on the `dialler-status`
+  branch, sealed as described above.
 - Every switch starts off. Read-only check of today's lists: `python dialler.py lists`. Test without calls: `DRY=1 python dialler.py run`.
 
 ### Lead card, call logging and the lead tab

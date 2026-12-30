@@ -1,0 +1,25 @@
+{
+ "rule": "Central admissions desk",
+ "dialler": {
+  "days": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "start": "00:00",
+  "end": "24:00",
+  "wrapup_secs": 45,
+  "outcome_wait_secs": 120,
+  "agent_ring_secs": 25,
+  "parent_ring_secs": 30,
+  "max_per_day": 2,
+  "min_gap_hours": 3,
+  "max_unanswered": 6,
+  "missed_agent_pause": 2,
+  "new_lead_days": 7
+ }
+}

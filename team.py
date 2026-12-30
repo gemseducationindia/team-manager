@@ -1,17 +1,18 @@
 """Central Team Manager: turn a central desk agent on or off for new enquiries, in the CRM and in Exotel together.
 
     python team.py status                          # read only: who is in the round robin and who takes Exotel calls
-    python team.py set name@gemsedu.in off  # take Arya out of the CRM round robin and make her Exotel phone unavailable
-    python team.py set name@gemsedu.in on   # put her back in both
+    python team.py set name@gemsedu.in off         # take her out of the CRM round robin and make her Exotel phone unavailable
+    python team.py set name@gemsedu.in on          # put her back in both (an agent id works too, see staff.py)
 
 "On" means: in the CRM Assignment Rule (team.json "rule", round robin for new leads) AND the agent's Exotel Primary Device
-is available, so inbound calls ring them. "Off" means neither. The agents are listed in team.json.
+is available, so inbound calls ring them. "Off" means neither. The agents are in the TEAM_JSON secret (staff.py).
 
 Needs CRM_TOKEN (or FRAPPE_API_KEY + FRAPPE_API_SECRET) and EXOTEL_API_KEY + EXOTEL_API_TOKEN. Writes the live state to the
-file named by --out (the Actions run publishes it to the team-status branch, which the Central Team Manager page reads).
+file named by --out (the Actions run publishes it to the team-status branch, which the Central Team Manager page reads), sealed to the admin and manager logins: only its time and request id are readable.
 """
 import base64, json, os, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
+import staff
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(HERE, "team.json")))
@@ -59,8 +60,8 @@ def primary(user_id):
 def status():
     r = rule(); on = in_rule(r)
     out = []
-    for a in CFG["agents"]:
-        row = {"name": a["name"], "email": a["email"], "crm": a["email"] in on, "exotel": None, "exotel_busy": None}
+    for a in staff.TEAM["agents"]:
+        row = {"id": a["id"], "name": a["name"], "email": a["email"], "crm": a["email"] in on, "exotel": None, "exotel_busy": None}
         if HAS_EXO:
             try:
                 d = primary(a["exotel_user"])
@@ -78,7 +79,7 @@ def set_crm(email, want):
         if (email in current) == want: return "unchanged"
         if want:
             if r.get("disabled"):   # the rule was switched off because nobody was on: start again with just this agent
-                users = [u for u in users if u["user"] not in {a["email"] for a in CFG["agents"]}]
+                users = [u for u in users if u["user"] not in {a["email"] for a in staff.TEAM["agents"]}]
             if email not in {u["user"] for u in users}: users.append({"user": email})
             r["disabled"] = 0
         else:
@@ -103,21 +104,28 @@ def set_exotel(user_id, want):
 
 
 def main():
+    staff.need()
+    L = staff.logins()   # first: without the logins nothing can be sealed, so nothing is changed or published
+    readers = {**staff.admin_keys(L), **staff.manager_keys(L)}
+    if not readers: sys.exit("no admin or manager logins found")
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     out = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else None
     by = sys.argv[sys.argv.index("--by") + 1] if "--by" in sys.argv else os.environ.get("TEAM_BY", "")
     req = sys.argv[sys.argv.index("--req") + 1] if "--req" in sys.argv else os.environ.get("TEAM_REQ", "")
     prev = {}
     if out and os.path.exists(out):
-        try: prev = json.load(open(out))
-        except Exception: prev = {}
+        try:
+            prev = json.load(open(out))
+            if "c" in prev: prev = staff.unseal(prev, tok)
+        except Exception: prev = {}; print("the last status could not be opened (CRM key changed?): the change log starts again")
     log = prev.get("log", [])
     now = datetime.now(IST)
     result = None
     if args and args[0] == "set":
-        email, want = args[1].strip().lower(), args[2].strip().lower() in ("on", "true", "1", "yes", "available")
-        agent = next((a for a in CFG["agents"] if a["email"] == email), None)
-        if not agent: sys.exit(f"{email} is not a central team agent in team.json")
+        want = args[2].strip().lower() in ("on", "true", "1", "yes", "available")
+        agent = staff.find(args[1])
+        if agent not in staff.TEAM["agents"]: sys.exit("that is not a central team agent in TEAM_JSON")
+        email = agent["email"]
         result = {"agent": agent["name"], "on": want, "crm": None, "exotel": None, "errors": []}
         try: result["crm"] = set_crm(email, want)
         except Exception as e: result["errors"].append(f"CRM: {e}")
@@ -125,13 +133,14 @@ def main():
             try: result["exotel"] = set_exotel(agent["exotel_user"], want)
             except Exception as e: result["errors"].append(f"Exotel: {e}")
         else: result["errors"].append("Exotel: not connected yet (EXOTEL_API_KEY / EXOTEL_API_TOKEN secrets missing)")
-        log.insert(0, {"at": now.isoformat(timespec="seconds"), "by": by[:80], "agent": agent["name"], "on": want, "errors": result["errors"]})
+        log.insert(0, {"at": now.isoformat(timespec="seconds"), "by": staff.label(by, L), "agent": agent["name"], "on": want, "errors": result["errors"]})
     try: st = status()
     except Exception as e:   # still publish, so the page can show what went wrong instead of spinning
         st = {"error": str(e)[:300], "agents": prev.get("agents", []), "exotel_connected": HAS_EXO, "stale": True}
     st.update(updated=now.isoformat(timespec="seconds"), req=req, log=log[:60], last=result)
-    print(json.dumps({k: v for k, v in st.items() if k != "log"}, indent=1))
-    if out: json.dump(st, open(out, "w"), indent=1)
+    errs = (result or {}).get("errors", []) + ([st["error"]] if st.get("error") else [])
+    print(f"{len(st['agents'])} agents checked", "" if not result else "switch done" if not result["errors"] else "switch had errors", *(staff.scrub(e) for e in errs), sep="\n")   # public log
+    if out: json.dump({"updated": st["updated"], "req": req, **staff.seal(st, readers, tok)}, open(out, "w"), indent=1)
     if (result and result["errors"]) or st.get("error"): sys.exit(1)
 
 

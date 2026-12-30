@@ -16,7 +16,7 @@
   // school counsellors (Jay, 23 Dec): the 4 public CRM lead views, same names as in the CRM
   const SCHOOL_LISTS = { untouched: ["Fresh (untouched) leads", "New enquiries, never called"], never4: ["Never interacted (<4 calls)", "Not reached yet, fewer than 4 calls"],
     interacted: ["Interacted, visit not scheduled", "Spoke to the parent, no visit booked yet"], visit: ["Visit scheduled, not done", "Remind the family about their visit"] };
-  const isSchool = (a) => !!(a.school && a.school !== "Central desk") || !!((C && C.agents.find((x) => x.email === a.email)) || {}).school;
+  const isSchool = (a) => !!(a.school && a.school !== "Central desk");
   const listsOf = (a) => isSchool(a) ? SCHOOL_LISTS : LISTS;
   const firstOf = (a) => Object.keys(listsOf(a))[0];
   const STATE = {
@@ -43,7 +43,7 @@
   const RES = { answered: "Answered", no_answer: "Not answered", you_missed: "You missed it" };
   let h, C = null, EL = null, ST = null, ERR = null, timer = null, PEND = {}, INTENT = {}, SEL = {}, GROUP = "Central desk";
   const CARDS = {};          // card.c -> opened lead card (or null if this login has no key for it)
-  const FORM = {};           // agent email -> {sid, outcome, intent, next, note, task, due}
+  const FORM = {};           // agent id -> {sid, outcome, intent, next, note, task, due}
   const SAVE = {};           // call sid -> {state: saving|saved|failed, req, t, msg}
   let FOLLOW = true, FOLLOWED = null, BLOCKED = false, DIRTY = false, LEADWIN = null;
   try { FOLLOW = localStorage.getItem("dialler-follow") !== "off"; } catch (e) {}
@@ -99,7 +99,7 @@
     try { ST = await C.read(); ERR = null; } catch (e) { ERR = e.message; }
     for (const a of (ST && ST.agents) || []) {
       if (a.card) await openCard(a.card);
-      if (C.me.agent === a.email) follow(a);
+      if (C.me.agent === a.id) follow(a);
     }
     for (const [sid, v] of Object.entries(SAVE)) {
       if (v.state !== "saving" || !C.runOf) continue;
@@ -110,7 +110,7 @@
       } catch (e) {}
     }
     for (const [k, p] of Object.entries(PEND)) {   // a command is done once the engine shows its request id, or after 90 s
-      const a = ST && ST.agents && ST.agents.find((x) => x.email === k);
+      const a = ST && ST.agents && ST.agents.find((x) => x.id === k);
       if ((a && a.req === p.req) || Date.now() - p.t > 90000) delete PEND[k];
     }
     if (typing()) { DIRTY = true; return; }   // don't rebuild the page under her cursor
@@ -121,12 +121,12 @@
     const req = reqId();
     if (cmd !== "outcome" && cmd !== "log") PEND[agent] = { req, t: Date.now(), cmd };
     draw();
-    const inputs = { agent, cmd, arg: arg || "", req, by: C.me.name.replace(/\|/g, " ").slice(0, 60) };
+    const inputs = { agent, cmd, arg: arg || "", req, by: C.u.slice(0, 16) };
     if (data) inputs.data = data;
     try {
       await C.dispatch(inputs);
       if (window.DiallerUsage) {   // usage log for admins (usage.js)
-        const who = agent === C.me.agent ? "" : " for " + ((((ST && ST.agents) || []).find((x) => x.email === agent) || {}).name || agent);
+        const who = agent === C.me.agent ? "" : " for " + ((((ST && ST.agents) || []).find((x) => x.id === agent) || {}).name || agent);
         const L = { ...LISTS, ...SCHOOL_LISTS };
         if (cmd === "start" || cmd === "stop") window.DiallerUsage.track(cmd === "start" ? "start" : "pause", ((L[arg] || [arg])[0] || "") + who);
         else window.DiallerUsage.track(cmd === "log" ? "saved" : "outcome", (OUTLBL[String(arg).split(":")[1]] || "") + who);
@@ -142,12 +142,12 @@
     SAVE[sid] = { state: "saving", t: Date.now() };
     draw();
     try {
-      const data = await sealLog({ v: 2, agent: a.email, lead: a.card.lead, sid, outcome: f.outcome, intent: f.intent || "", next: f.next || "",
+      const data = await sealLog({ v: 2, agent: a.id, lead: a.card.lead, sid, outcome: f.outcome, intent: f.intent || "", next: f.next || "",
         note: (f.note || "").slice(0, 4000), task: f.task ? { title: f.task, due: f.due || "" } : null, by: C.me.name,
         // only what she changed on the form: a status or campus set in the CRM after the call must never be overwritten (Arya, 9 Dec)
         status: f.statusSet ? f.status || "" : "", picked: !!f.statusSet, campus: f.campus !== f.campus0 ? f.campus || "" : "", lost_reason: f.status === "Lost" ? f.lost : "",
         visit: f.status === "Visit Scheduled" && f.vdate && f.vtime && (f.vdate + " " + f.vtime) !== f.booked ? { at: f.vdate + " " + f.vtime, notes: f.vnotes || "" } : null });
-      SAVE[sid].req = await send(a.email, "log", `${sid}:${f.outcome}${f.intent ? ":" + f.intent : ""}`, data);
+      SAVE[sid].req = await send(a.id, "log", `${sid}:${f.outcome}${f.intent ? ":" + f.intent : ""}`, data);
     } catch (e) { SAVE[sid] = { state: "failed", msg: e.message }; }
     draw();
   }
@@ -181,10 +181,10 @@
       C.me.agent && FOLLOW && !tabAlive() ? h("p", { class: "note" }, "Click Open lead in CRM once. After that, that one CRM tab moves to each new lead by itself and this page stays in front. Ctrl-click (Cmd-click on Mac) opens a lead in a new background tab.") : null,
       C.me.agent && FOLLOW && BLOCKED ? h("div", { class: "banner warn" }, "Chrome blocked the lead tab. Click the blocked pop-up icon at the right end of the address bar, choose \"Always allow pop-ups and redirects\" for this site, then click Open lead in CRM once.") : null);
     // the form
-    let f = FORM[a.email];
+    let f = FORM[a.id];
     if (!f || f.sid !== a.card.sid) {
       const nv = L.next_visit_on ? String(L.next_visit_on) : "";
-      f = FORM[a.email] = { sid: a.card.sid, outcome: a.card.answered === false ? "nopick" : "", intent: "", next: "", note: "", task: "", due: "",
+      f = FORM[a.id] = { sid: a.card.sid, outcome: a.card.answered === false ? "nopick" : "", intent: "", next: "", note: "", task: "", due: "",
         status: "", statusSet: false, campus: CAMPUSES.includes(L.territory) ? L.territory : "", campus0: CAMPUSES.includes(L.territory) ? L.territory : "", lost: "",
         vdate: nv.slice(0, 10), vtime: nv.slice(11, 16), vnotes: "", booked: nv.slice(0, 16) };
       autoStatus(f, L);
@@ -233,7 +233,7 @@
   }
 
   function card(a, stale) {
-    const p = PEND[a.email];
+    const p = PEND[a.id];
     const on = p ? p.cmd === "start" : a.on;
     let st = p ? (p.cmd === "start" ? "starting" : "off") : a.on && stale ? "engine_stopped" : a.state || "off";
     if (!a.on && !p) st = "off";
@@ -241,30 +241,30 @@
     const c = a.counts || {}, t = a.today || {};
     const ready = (k) => (c[k] && c[k].ready) || 0;
     const L0 = listsOf(a), dflt = (x) => (x && x in L0 ? x : firstOf(a));
-    const list = on ? dflt(a.list) : dflt(SEL[a.email] || a.list);   // switching list while on restarts on the new list
+    const list = on ? dflt(a.list) : dflt(SEL[a.id] || a.list);   // switching list while on restarts on the new list
     // two big choice cards; locked while the dialler is on, so a stray tap can't switch lists mid-session
     const pick = h("div", { class: "lists", role: "radiogroup", "aria-label": "Which list to call" }, Object.entries(L0).map(([k, [l, sub]]) => {
       const sel = list === k, n = c[k] ? ready(k) : null;
       return h("button", { class: "lchoice" + (sel ? " sel" : ""), role: "radio", "aria-checked": String(sel), disabled: !!p || (on && !sel),
         title: on && !sel ? "Pause first to change the list" : c[k] ? `${c[k].total} leads, ${n} ready to call now` : "",
-        onclick: () => { if (on || sel) return; SEL[a.email] = k; draw(); } },
+        onclick: () => { if (on || sel) return; SEL[a.id] = k; draw(); } },
         h("span", { class: "lradio" }), h("span", { class: "ltxt" }, h("b", null, l), h("small", null, sub)),
         h("span", { class: "lcount" }, n == null ? "–" : String(n), h("small", null, "to call")));
     }));
     const lockNote = on ? h("p", { class: "note" }, "Pause to change the list.") : null;
     const resume = on && st === "paused_missed";   // paused after two missed calls: Start picks up again
     const btn = h("button", { class: "btn " + (on && !resume ? "" : "dark"), disabled: !!p || !C.canSend,
-      onclick: () => send(a.email, on && !resume ? "stop" : "start", list) }, on && !resume ? "Pause" : "Start");
+      onclick: () => send(a.id, on && !resume ? "stop" : "start", list) }, on && !resume ? "Pause" : "Start");
     const parts = [
       h("div", { class: "arow" }, h("span", { class: "av" }, a.name[0]), h("div", null, h("div", { class: "nm" }, a.name), h("div", { class: "state dstate " + cls }, txt,
         a.lead ? h("span", null, " · ", lead(a.lead)) : null)), h("div", { style: "margin-left:auto" }, btn)),
       pick, lockNote];
     if (a.wait && a.on && !(a.card && a.card.sid === a.wait.sid && CARDS[a.card.c])) {
-      const it = INTENT[a.email] || "";
+      const it = INTENT[a.id] || "";
       parts.push(h("div", { class: "ask" },
         h("div", null, "Parent answered on ", lead(a.wait.lead), ". How did it go?"),
-        h("div", { class: "seg-ctl" }, ["hot", "warm", "cold"].map((x) => h("button", { class: it === x ? "on" : "", onclick: () => { INTENT[a.email] = it === x ? "" : x; draw(); } }, x[0].toUpperCase() + x.slice(1)))),
-        h("div", { class: "seg-ctl" }, OUT.map(([k, l]) => h("button", { onclick: () => { send(a.email, "outcome", `${a.wait.sid}:${k}${it ? ":" + it : ""}`); a.wait = null; INTENT[a.email] = ""; draw(); } }, l))),
+        h("div", { class: "seg-ctl" }, ["hot", "warm", "cold"].map((x) => h("button", { class: it === x ? "on" : "", onclick: () => { INTENT[a.id] = it === x ? "" : x; draw(); } }, x[0].toUpperCase() + x.slice(1)))),
+        h("div", { class: "seg-ctl" }, OUT.map(([k, l]) => h("button", { onclick: () => { send(a.id, "outcome", `${a.wait.sid}:${k}${it ? ":" + it : ""}`); a.wait = null; INTENT[a.id] = ""; draw(); } }, l))),
         h("p", { class: "note" }, "The next call waits up to 2 minutes for this. Notes go in the CRM as usual.")));
     }
     parts.push(h("div", { class: "parts" },
@@ -287,10 +287,10 @@
     const stale = !ST || ST.stopped || Date.now() - new Date(ST.updated) > 90000;
     if (ST && ST.dry) parts.push(h("div", { class: "banner warn" }, "Test mode: no real calls are made."));
     if (ST && ST.errors && ST.errors.length && C.me.manager) parts.push(h("div", { class: "banner warn" }, "Recent problems: " + ST.errors.slice(0, 3).join(" · ")));
-    let agents = (ST && ST.agents) || C.agents.map((a) => ({ name: a.name, email: a.email, school: a.school, on: false, list: firstOf(a) }));
-    if (C.me.agent) agents = agents.filter((a) => a.email === C.me.agent);
+    let agents = (ST && ST.agents) || [];
+    if (C.me.agent) agents = agents.filter((a) => a.id === C.me.agent);
     else {   // managers: the central desk; admins: the central desk or one school at a time
-      const grp = (a) => a.school || (C.agents.find((x) => x.email === a.email) || {}).school || "Central desk";
+      const grp = (a) => a.school || "Central desk";
       const groups = [...new Set(agents.map(grp))];
       if (!C.me.admin || !groups.includes(GROUP)) GROUP = "Central desk";
       if (C.me.admin && groups.length > 1) parts.push(h("div", { class: "seg-ctl", style: "flex-wrap:wrap;margin-bottom:12px" }, groups.map((g) => {
@@ -299,7 +299,7 @@
       })));
       agents = agents.filter((a) => grp(a) === GROUP);
     }
-    if (!agents.length) parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, "No dialler for this login.")));
+    if (!agents.length) parts.push(h("div", { class: "panel" }, h("div", { class: "empty" }, ST ? "No dialler for this login." : ERR ? "The dialler couldn't load. It tries again by itself." : "Loading…")));
     else {
       const panels = agents.filter((a) => a.card && (a.on || a.lead)).map(leadPanel);
       if (C.me.agent) parts.push(...panels, h("div", { class: "agents" }, agents.map((a) => card(a, stale))));

@@ -19,6 +19,7 @@ jobs:
       - name: Dial
         env:
           CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          TEAM_JSON: ${{ secrets.TEAM_JSON }}
           EXOTEL_API_KEY: ${{ secrets.EXOTEL_API_KEY }}
           EXOTEL_API_TOKEN: ${{ secrets.EXOTEL_API_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}

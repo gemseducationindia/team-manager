@@ -1,15 +1,15 @@
 # Central Team Manager: started by the portal page (index.html) to turn a central agent on or off in the CRM round
 # robin and Exotel together, or just to read who is on. Needs secrets CRM_TOKEN, EXOTEL_API_KEY and EXOTEL_API_TOKEN.
-# The live state is published to the team-status branch (status.json), which the page reads.
+# The live state is published to the team-status branch (status.json), sealed to the admin and manager logins.
 name: Central Team Manager
-run-name: "${{ inputs.action == 'set' && format('{0} {1} by {2}', inputs.agent, inputs.available == 'true' && 'on' || 'off', inputs.by) || 'Check who is on' }}"
+run-name: "${{ inputs.action == 'set' && 'Switch an agent' || 'Check who is on' }}"   # public: never name anyone here
 on:
   workflow_dispatch:
     inputs:
       action: {description: "status or set", required: true, default: status, type: choice, options: [status, set]}
-      agent: {description: "agent email (set only)", required: false, default: ""}
+      agent: {description: "agent id or email (set only)", required: false, default: ""}
       available: {description: "true = on, false = off (set only)", required: false, default: "true", type: choice, options: ["true", "false"]}
-      by: {description: "who asked (shown in the change log)", required: false, default: ""}
+      by: {description: "login id of who asked (shown in the change log)", required: false, default: ""}
       req: {description: "request id from the page", required: false, default: ""}
 permissions: {contents: write}
 jobs:
@@ -18,11 +18,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - run: pip install -q cryptography
       - name: Previous status
         run: git fetch -q origin team-status && git show FETCH_HEAD:status.json > status.json || echo "{}" > status.json
       - name: Apply
         env:
           CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          TEAM_JSON: ${{ secrets.TEAM_JSON }}
           EXOTEL_API_KEY: ${{ secrets.EXOTEL_API_KEY }}
           EXOTEL_API_TOKEN: ${{ secrets.EXOTEL_API_TOKEN }}
           ACTION: ${{ inputs.action }}
